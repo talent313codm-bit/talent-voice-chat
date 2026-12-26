@@ -30,7 +30,7 @@ final class Presets {
         VoicechatClient.CLIENT_CONFIG.voiceChatVolume.set(Settings.number(key + "volume", 1.0)).save();
         VoicechatClient.CLIENT_CONFIG.hideIcons.set(Settings.flag(key + "hide", false)).save();
        state.setMuted(Settings.flag(key + "muted", false));
-        if if (state.canEnable()) state.setDisabled(Settings.flag(key + "deaf", false));
+                if (state.canEnable())
         Settings.set("overlay.on", Settings.flag(key + "overlay", true));
     }
 }
