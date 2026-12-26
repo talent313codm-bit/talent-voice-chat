@@ -15,11 +15,12 @@ enum Theme {
     OCEAN("Ocean", 0xF0043A52, 0xF0021624, 0xFF0A5270, 0xFF12A5C4, 0xFFFFFFFF, 0xFFB8F2FF, Effect.BUBBLES),
     FOREST("Forest", 0xF0102B16, 0xF0071208, 0xFF1E4626, 0xFF4E9A3A, 0xFFFFFFFF, 0xFFD6F5C0, Effect.FIREFLIES),
     NEON("Neon", 0xF0080010, 0xF0001018, 0xFF1A1030, 0xFFE010A0, 0xFF7CFFF4, 0xFF7CFFF4, Effect.NONE),
-    CUSTOM("My Theme", 0, 0, 0, 0, 0, 0, Effect.NONE);
+    CUSTOM("My Theme", 0, 0, 0, 0, 0, 0, Effect.NONE),
+    LIQUID("Liquid", 0xE60A2C4C, 0xE6271752, 0x38FFFFFF, 0xFF2FB8EE, 0xFFFFFFFF, 0xFFD4F4FF, Effect.LIQUID);
 
     enum Effect {
         NONE("None"), STARS("Stars"), MILKY_WAY("Milky Way"), GALAXY("Galaxy"), SUN("Sun"), BLOOM("Flowers"),
-        PETALS("Petals"), SNOW("Snow"), BUBBLES("Bubbles"), FIREFLIES("Fireflies");
+        PETALS("Petals"), SNOW("Snow"), BUBBLES("Bubbles"), FIREFLIES("Fireflies"), LIQUID("Liquid");
 
         final String label;
 
@@ -28,26 +29,36 @@ enum Theme {
         }
     }
 
-    record Palette(int top, int bottom, int button, int accent, int text, int title, Effect effect) {
+    record Palette(int top, int bottom, int button, int accent, int text, int title, Effect effect,
+            int menuLine, int blockLine, int lineSize) {
+        boolean liquid() {
+            return effect == Effect.LIQUID;
+        }
+
         int hover() {
             return Draw.mix(button, 0xFFFFFFFF, 0.18f);
         }
     }
 
     // the parts of "My Theme" you can colour
-    static final String[] PARTS = {"Top", "Bottom", "Buttons", "Highlight", "Text", "Title"};
-    static final int[] DEFAULTS = {0x1B1B3A, 0x3A1B4E, 0x2E2E55, 0x7A5CFF, 0xFFFFFF, 0xFFD966};
+    static final String[] PARTS = {"Top", "Bottom", "Buttons", "Highlight", "Text", "Title", "Menu line", "Block line"};
+    static final int[] DEFAULTS = {0x1B1B3A, 0x3A1B4E, 0x2E2E55, 0x7A5CFF, 0xFFFFFF, 0xFFD966, 0x7A5CFF, 0xB9A8FF};
 
     final String label;
     private final Palette palette;
 
     Theme(String label, int top, int bottom, int button, int accent, int text, int title, Effect effect) {
         this.label = label;
-        this.palette = new Palette(top, bottom, button, accent, text, title, effect);
+        int blockLine = effect == Effect.LIQUID ? 0x55FFFFFF : 0;
+        this.palette = new Palette(top, bottom, button, accent, text, title, effect, accent, blockLine, 1);
     }
 
     static int custom(int part) {
         return Settings.whole("custom." + part, DEFAULTS[part]) & 0xFFFFFF;
+    }
+
+    static int lineSize() {
+        return Math.floorMod(Settings.whole("custom.line", 1), 3);
     }
 
     Palette palette() {
@@ -56,7 +67,9 @@ enum Theme {
         Effect[] effects = Effect.values();
         return new Palette(alpha | custom(0), alpha | custom(1), 0xFF000000 | custom(2), 0xFF000000 | custom(3),
                 0xFF000000 | custom(4), 0xFF000000 | custom(5),
-                effects[Math.floorMod(Settings.whole("custom.effect", 1), effects.length)]);
+                effects[Math.floorMod(Settings.whole("custom.effect", 1), effects.length)],
+                lineSize() == 0 ? 0 : 0xFF000000 | custom(6), lineSize() == 0 ? 0 : 0xFF000000 | custom(7),
+                lineSize());
     }
 
     static Theme current() {

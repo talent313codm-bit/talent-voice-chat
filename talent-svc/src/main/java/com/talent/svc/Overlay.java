@@ -1,7 +1,9 @@
 package com.talent.svc;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import de.maxhenkel.voicechat.voice.client.ClientManager;
 import de.maxhenkel.voicechat.voice.client.ClientVoicechat;
@@ -62,8 +64,23 @@ final class Overlay {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.options.hideGui || mc.screen instanceof MoveScreen) return;
         if (!Settings.flag("overlay.on", true)) return;
-        drawList(g, talking());
+        if (!Theme.current().palette().liquid()) {
+            fades.clear();
+            drawList(g, talking());
+            return;
+        }
+        long now = System.nanoTime();
+        float step = 1 - (float) Math.exp(-Math.min(0.1, (now - lastFrame) / 1e9) * 12);
+        lastFrame = now;
+        List<String> names = talking();
+        for (String name : names) fades.putIfAbsent(name, 0f);
+        fades.replaceAll((name, fade) -> fade + ((names.contains(name) ? 1 : 0) - fade) * step);
+        fades.entrySet().removeIf(e -> e.getValue() < 0.05f && !names.contains(e.getKey()));
+        drawList(g, new ArrayList<>(fades.keySet()));
     }
+
+    private static final Map<String, Float> fades = new LinkedHashMap<>();
+    private static long lastFrame;
 
     static void drawList(GuiGraphics g, List<String> names) {
         Minecraft mc = Minecraft.getInstance();
@@ -74,9 +91,12 @@ final class Overlay {
         int y = 0;
         for (String name : names) {
             int w = mc.font.width(name) + 14;
-            Draw.box(g, 0, y, w, 13, 5, 0x90000000);
-            Draw.box(g, 3, y + 3, 2, 7, 1, color());
-            g.drawString(mc.font, name, 9, y + 3, color(), true);
+            float fade = Math.max(0.05f, Math.min(1, fades.getOrDefault(name, 1f)));
+            int slide = Math.round((1 - fade) * -12);
+            int color = Draw.alpha(color(), fade);
+            Draw.box(g, slide, y, w, 13, 6, Draw.alpha(0, 0.56f * fade));
+            Draw.box(g, slide + 3, y + 3, 2, 7, 1, color);
+            g.drawString(mc.font, name, slide + 9, y + 3, color, true);
             y += 15;
         }
         g.pose().popMatrix();

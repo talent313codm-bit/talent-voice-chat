@@ -50,6 +50,43 @@ final class Draw {
         g.pose().popMatrix();
     }
 
+    private static double inset(int r, int row, int height) {
+        int d = Math.min(row, height - 1 - row);
+        if (d >= r) return 0;
+        double dy = r - d - 0.5;
+        return r - Math.sqrt(Math.max(0, (double) r * r - dy * dy));
+    }
+
+    /** A rounded outline; the middle is left empty. */
+    static void ring(GuiGraphics g, int x, int y, int w, int h, int radius, float thick, int color) {
+        if (w <= 0 || h <= 0 || color >>> 24 == 0) return;
+        float s = Math.max(1, (float) Minecraft.getInstance().getWindow().getGuiScale());
+        int pw = Math.round(w * s);
+        int ph = Math.round(h * s);
+        int r = Math.max(0, Math.min(Math.round(radius * s), Math.min(pw, ph) / 2));
+        int t = Math.max(1, Math.round(thick * s));
+        int ends = Math.min(Math.max(r, t), ph / 2);
+        g.pose().pushMatrix();
+        g.pose().translate(x, y);
+        g.pose().scale(1 / s, 1 / s);
+        g.fill(0, ends, t, ph - ends, color);
+        g.fill(pw - t, ends, pw, ph - ends, color);
+        for (int i = 0; i < ends * 2; i++) {
+            int row = i < ends ? i : ph - 1 - (i - ends);
+            double exact = inset(r, row, ph);
+            int outer = (int) Math.ceil(exact);
+            if (row < t || row >= ph - t) {
+                corner(g, row, outer, pw, (float) (outer - exact), color);
+                continue;
+            }
+            int inner = t + (int) Math.ceil(inset(Math.max(0, r - t), row - t, ph - 2 * t));
+            inner = Math.max(inner, outer + 1);
+            g.fill(outer, row, inner, row + 1, color);
+            g.fill(pw - inner, row, pw - outer, row + 1, color);
+        }
+        g.pose().popMatrix();
+    }
+
     private static void corner(GuiGraphics g, int row, int inset, int width, float edge, int color) {
         g.fill(inset, row, width - inset, row + 1, color);
         if (inset > 0 && edge > 0) {
@@ -143,6 +180,24 @@ final class Draw {
                     float glow = (float) Math.abs(Math.sin(time * 0.8 + i));
                     dot(g, px - 1, py - 1, 4, alpha(0xD8FF6A, glow * 0.2f));
                     dot(g, px, py, 2, alpha(0xF4FFB0, glow * 0.8f));
+                }
+            }
+            case LIQUID -> {
+                int[] colors = {0x2FD8FF, 0x7A5CFF, 0xFF5CC8, 0x35F0B0, 0x3D7BFF};
+                for (int i = 0; i < colors.length; i++) { // slow drifting blobs of light
+                    float speed = 0.16f + i * 0.035f;
+                    int size = 34 + i * 5;
+                    float cx = x + w / 2f + (float) Math.sin(time * speed + i * 1.7) * (w / 2f - size - 8);
+                    float cy = y + h / 2f + (float) Math.cos(time * speed * 1.3 + i * 2.3) * (h / 2f - size - 8);
+                    for (int layer = 0; layer < 4; layer++) {
+                        int r = size - layer * 8;
+                        box(g, Math.round(cx) - r, Math.round(cy) - r, r * 2, r * 2, r, alpha(colors[i], 0.055f));
+                    }
+                }
+                for (int px = 8; px < w - 8; px += 2) { // a wave rolling along the bottom
+                    int height = 12 + (int) Math.round(Math.sin(px * 0.045 + time * 1.6) * 4
+                            + Math.sin(px * 0.021 - time) * 3);
+                    g.fill(x + px, y + h - 4 - height, x + px + 2, y + h - 4, 0x202FD8FF);
                 }
             }
             default -> {

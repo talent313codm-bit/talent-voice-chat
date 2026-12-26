@@ -2,8 +2,10 @@ package com.talent.svc;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.DoubleConsumer;
 
@@ -41,6 +43,9 @@ final class HubScreen extends Screen {
     private static Page page = Page.PLAYERS;
 
     private final List<Spot> spots = new ArrayList<>();
+    private final Map<String, Float> anim = new HashMap<>();
+    private long lastFrame = System.nanoTime();
+    private float step;
     private EditBox search;
     private EditBox groupName;
     private EditBox password;
@@ -100,18 +105,39 @@ final class HubScreen extends Screen {
         Theme theme = Theme.current();
         look = theme.palette();
         spots.clear();
-        // soft shadow, outline, then the panel
-        Draw.box(g, left - 3, top - 2, W + 6, H + 7, 13, 0x50000000);
-        Draw.box(g, left - 1, top - 1, W + 2, H + 2, 11, Draw.alpha(look.accent(), 0.8f));
-        Draw.box(g, left, top, W, H, 10, look.top() | 0xFF000000, look.bottom() | 0xFF000000);
+        long now = System.nanoTime();
+        step = 1 - (float) Math.exp(-Math.min(0.1, (now - lastFrame) / 1e9) * 14);
+        lastFrame = now;
+        // the liquid look slides up into place when it opens
+        float opened = look.liquid() ? ease("open", 1, 0) : 1;
+        g.pose().pushMatrix();
+        g.pose().translate(0, (1 - opened) * 18);
+        int round = look.liquid() ? 16 : 10;
+        Draw.ring(g, left - 3, top - 2, W + 6, H + 7, round + 3, 3, 0x40000000);
+        Draw.box(g, left, top, W, H, round, look.top(), look.bottom());
         Draw.effect(g, look.effect(), left, top, W, H);
+        if (look.menuLine() != 0) {
+            int size = Math.max(1, look.lineSize());
+            Draw.ring(g, left - size, top - size, W + size * 2, H + size * 2, round + size, size, look.menuLine());
+        }
         g.drawString(font, getTitle(), left + 12, top + 9, look.title(), true);
 
+        float pill = 0;
+        int current = 0;
         for (int i = 0; i < TABS.length; i++) {
             Page target = TAB_PAGES[i];
             boolean on = page == target || page == Page.EDITOR && i == 4 || page == Page.COLOR && i == 2
                     || (page == Page.CREATE || page == Page.PASSWORD) && i == 1;
-            button(g, mouseX, mouseY, left + 10 + i * 65, top + 22, 60, 18, TABS[i], on, () -> open(target));
+            if (on) current = i;
+            button(g, mouseX, mouseY, left + 10 + i * 65, top + 22, 60, 18, TABS[i], on && !look.liquid(),
+                    () -> open(target));
+        }
+        if (look.liquid()) { // one highlight that flows from tab to tab
+            pill = ease("tab", left + 10 + current * 65, left + 10 + current * 65);
+            float stretch = Math.min(24, Math.abs(left + 10 + current * 65 - pill) * 0.4f);
+            int x = Math.round(pill - stretch / 2);
+            Draw.box(g, x, top + 22, Math.round(60 + stretch), 18, 9, look.accent());
+            g.drawCenteredString(font, TABS[current], left + 40 + current * 65, top + 27, look.text());
         }
 
         switch (page) {
@@ -127,23 +153,52 @@ final class HubScreen extends Screen {
         }
         bottomBar(g, mouseX, mouseY);
         super.render(g, mouseX, mouseY, delta);
+        g.pose().popMatrix();
     }
 
     private boolean over(int mx, int my, int x, int y, int w, int h) {
         return mx >= x && mx < x + w && my >= y && my < y + h;
     }
 
+    private float ease(String key, float target, float start) {
+        float value = anim.getOrDefault(key, start);
+        value += (target - value) * step;
+        anim.put(key, value);
+        return value;
+    }
+
+    /** A box in the theme's style, with the block outline if the theme has one. */
+    private void block(GuiGraphics g, int x, int y, int w, int h, int radius, int color) {
+        int r = look.liquid() ? Math.min(w, h) / 2 : radius;
+        Draw.box(g, x, y, w, h, r, color);
+        if (look.blockLine() != 0) {
+            Draw.ring(g, x, y, w, h, r, look.lineSize() == 2 ? 1.5f : 0.75f, look.blockLine());
+        }
+    }
+
     private void button(GuiGraphics g, int mx, int my, int x, int y, int w, int h, String label, boolean on, Runnable action) {
-        int color = on ? look.accent() : over(mx, my, x, y, w, h) ? look.hover() : look.button();
-        Draw.box(g, x, y, w, h, 6, color);
+        boolean hover = over(mx, my, x, y, w, h);
+        int color = on ? look.accent() : hover ? look.hover() : look.button();
+        if (look.liquid()) {
+            String key = page + ":" + x + "," + y;
+            float glow = ease(key, hover ? 1 : 0, 0);
+            float filled = ease(key + "on", on ? 1 : 0, on ? 1 : 0);
+            color = Draw.mix(Draw.mix(look.button(), look.hover(), glow), look.accent(), filled);
+            int grow = glow > 0.5f ? 1 : 0;
+            block(g, x - grow, y - grow, w + grow * 2, h + grow * 2, 6, color);
+            Draw.box(g, x + 6, y + 2, w - 12, h / 3, h / 6, 0x22FFFFFF); // shine
+        } else {
+            block(g, x, y, w, h, 6, color);
+        }
         g.drawCenteredString(font, label, x + w / 2, y + (h - 8) / 2, look.text());
         spots.add(new Spot(x, y, w, h, action, null));
     }
 
     private void slider(GuiGraphics g, int x, int y, int w, double value, String label, int fill, DoubleConsumer change) {
-        double v = Math.max(0, Math.min(1, value));
-        Draw.box(g, x, y, w, 14, 7, look.button());
-        if (v > 0) Draw.box(g, x, y, Math.max(14, (int) (w * v)), 14, 7, fill);
+        float v = (float) Math.max(0, Math.min(1, value));
+        if (look.liquid()) v = ease(page + ":s" + x + "," + y, v, v);
+        block(g, x, y, w, 14, 7, look.button());
+        if (v > 0.001f) Draw.box(g, x, y, Math.max(14, Math.round(w * v)), 14, 7, fill);
         g.drawCenteredString(font, label, x + w / 2, y + 3, look.text());
         spots.add(new Spot(x, y, w, 14, null, mx -> change.accept(Math.max(0, Math.min(1, (mx - x) / (double) w)))));
     }
@@ -187,7 +242,7 @@ final class HubScreen extends Screen {
             UUID id = player.getUuid();
             int y = top + 68 + row * 26;
             boolean talking = client != null && client.getTalkCache().isTalking(id);
-            Draw.box(g, left + 10, y - 2, W - 20, 24, 8, 0x40000000);
+            block(g, left + 10, y - 2, W - 20, 24, 8, 0x40000000);
             button(g, mx, my, left + 13, y, 20, 20, "*", favorite(id), () -> Settings.set("fav." + id, !favorite(id)));
             g.drawString(font, font.plainSubstrByWidth(player.getName(), 90), left + 40, y + 6,
                     talking ? 0xFF3DDC5C : look.text(), true);
@@ -227,7 +282,7 @@ final class HubScreen extends Screen {
             for (int i = 0; i < 8 && i + scroll < names.size(); i++) {
                 int x = left + 16 + i % 2 * 158;
                 int y = top + 66 + i / 2 * 24;
-                Draw.box(g, x, y, 150, 20, 8, 0x50000000);
+                block(g, x, y, 150, 20, 8, 0x50000000);
                 g.drawString(font, font.plainSubstrByWidth(names.get(i + scroll), 138), x + 7, y + 6, look.text(), true);
             }
             button(g, mx, my, left + 110, top + 176, 120, 20, "Leave group", false,
@@ -242,7 +297,7 @@ final class HubScreen extends Screen {
         for (int row = 0; row < 4 && row + scroll < list.size(); row++) {
             ClientGroup group = list.get(row + scroll);
             int y = top + 50 + row * 30;
-            Draw.box(g, left + 10, y, W - 20, 26, 8, 0x50000000);
+            block(g, left + 10, y, W - 20, 26, 8, 0x50000000);
             String name = group.getName() + (group.hasPassword() ? " (locked)" : "");
             g.drawString(font, font.plainSubstrByWidth(name, 200), left + 18, y + 4, look.text(), true);
             g.drawString(font, font.plainSubstrByWidth(String.join(", ", members(group.getId())), 225),
@@ -345,7 +400,7 @@ final class HubScreen extends Screen {
         for (int i = 0; i < Presets.NAMES.length; i++) {
             int index = i;
             int y = top + 54 + i * 30;
-            Draw.box(g, left + 10, y - 3, W - 20, 26, 8, 0x40000000);
+            block(g, left + 10, y - 3, W - 20, 26, 8, 0x40000000);
             g.drawString(font, Presets.NAMES[i], left + 20, y + 6, look.text(), true);
             button(g, mx, my, left + 110, y, 104, 20, "Save current", false, () -> Presets.save(index));
             button(g, mx, my, left + 220, y, 104, 20, Presets.exists(i) ? "Use" : "Empty", false,
@@ -387,31 +442,35 @@ final class HubScreen extends Screen {
         for (int i = 0; i < Theme.PARTS.length; i++) {
             int index = i;
             int x = left + 12 + i % 3 * 106;
-            int y = top + 46 + i / 3 * 22;
-            button(g, mx, my, x, y, 102, 19, Theme.PARTS[i], part == i, () -> part = index);
-            Draw.box(g, x + 5, y + 5, 9, 9, 4, 0xFF000000 | Theme.custom(i));
+            int y = top + 44 + i / 3 * 20;
+            button(g, mx, my, x, y, 102, 18, "  " + Theme.PARTS[i], part == i, () -> part = index);
+            Draw.box(g, x + 6, y + 5, 8, 8, 4, 0xFF000000 | Theme.custom(i));
         }
         int[] quick = {0xFFFFFF, 0x101014, 0xD83A3A, 0xF08C28, 0xF2D33C, 0x45B649, 0x14A89A, 0x2F8FE8,
                 0x3B3FBF, 0x7A3FD1, 0xD13FB4, 0xF27A9E};
         for (int i = 0; i < quick.length; i++) {
             int color = quick[i];
             int x = left + 16 + i * 26;
-            Draw.box(g, x, top + 92, 20, 20, 10, 0xFF000000 | color);
-            spots.add(new Spot(x, top + 92, 20, 20, () -> Settings.set("custom." + part, color), null));
+            Draw.box(g, x, top + 107, 18, 18, 9, 0xFF000000 | color);
+            spots.add(new Spot(x, top + 107, 18, 18, () -> Settings.set("custom." + part, color), null));
         }
-        rgb(g, left + 16, top + 117, 180, Theme.custom(part), "custom." + part);
+        rgb(g, left + 16, top + 130, 180, Theme.custom(part), "custom." + part);
         Theme.Effect[] effects = Theme.Effect.values();
         int effect = Math.floorMod(Settings.whole("custom.effect", 1), effects.length);
-        button(g, mx, my, left + 206, top + 116, 120, 18, "FX: " + effects[effect].label, false,
+        button(g, mx, my, left + 206, top + 128, 120, 17, "FX: " + effects[effect].label, false,
                 () -> Settings.set("custom.effect", (effect + 1) % effects.length));
         double solid = Settings.number("custom.solid", 0.94);
-        slider(g, left + 206, top + 139, 120, (solid - 0.4) / 0.6, "Solid " + Math.round(solid * 100) + "%",
+        slider(g, left + 206, top + 148, 120, (solid - 0.4) / 0.6, "Solid " + Math.round(solid * 100) + "%",
                 look.accent(), v -> Settings.data.setProperty("custom.solid", String.valueOf(0.4 + v * 0.6)));
-        button(g, mx, my, left + 206, top + 157, 120, 18, "Reset colors", false, () -> {
+        String[] sizes = {"Off", "Thin", "Thick"};
+        int size = Theme.lineSize();
+        button(g, mx, my, left + 206, top + 165, 120, 17, "Outlines: " + sizes[size], false,
+                () -> Settings.set("custom.line", (size + 1) % sizes.length));
+        button(g, mx, my, left + 206, top + 186, 120, 17, "Reset colors", false, () -> {
             for (int i = 0; i < Theme.PARTS.length; i++) Settings.data.remove("custom." + i);
             Settings.save();
         });
-        button(g, mx, my, left + 120, top + 182, 100, 18, "Done", true, () -> open(Page.THEMES));
+        button(g, mx, my, left + 56, top + 190, 100, 15, "Done", true, () -> open(Page.THEMES));
     }
 
     // ---------------------------------------------------------------- bottom row and controls
