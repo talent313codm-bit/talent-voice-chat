@@ -466,8 +466,10 @@ final class HubScreen extends Screen {
         int size = Theme.lineSize();
         button(g, mx, my, left + 206, top + 165, 120, 17, "Outlines: " + sizes[size], false,
                 () -> Settings.set("custom.line", (size + 1) % sizes.length));
-        button(g, mx, my, left + 206, top + 186, 120, 17, "Reset colors", false, () -> {
-            for (int i = 0; i < Theme.PARTS.length; i++) Settings.data.remove("custom." + i);
+        button(g, mx, my, left + 206, top + 186, 120, 17, "Reset My Theme", false, () -> {
+            // colors, effect, see-through and outlines all go back to how they started
+            Settings.data.stringPropertyNames().stream().filter(key -> key.startsWith("custom."))
+                    .forEach(Settings.data::remove);
             Settings.save();
         });
         button(g, mx, my, left + 56, top + 190, 100, 15, "Done", true, () -> open(Page.THEMES));
