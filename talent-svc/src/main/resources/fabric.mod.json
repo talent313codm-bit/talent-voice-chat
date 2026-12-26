@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "talentsvc",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "name": "Talent`s Simple Voice Chat",
   "description": "Extra menus, themes, talking overlay and presets for Simple Voice Chat. Made By Talent.",
   "environment": "client",

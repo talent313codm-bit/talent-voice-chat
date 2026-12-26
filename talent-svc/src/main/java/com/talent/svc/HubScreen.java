@@ -5,11 +5,15 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.function.DoubleConsumer;
 
 import de.maxhenkel.voicechat.VoicechatClient;
+import de.maxhenkel.voicechat.api.Group;
 import de.maxhenkel.voicechat.gui.VoiceChatSettingsScreen;
-import de.maxhenkel.voicechat.gui.group.GroupScreen;
-import de.maxhenkel.voicechat.gui.group.JoinGroupScreen;
+import de.maxhenkel.voicechat.net.ClientServerNetManager;
+import de.maxhenkel.voicechat.net.CreateGroupPacket;
+import de.maxhenkel.voicechat.net.JoinGroupPacket;
+import de.maxhenkel.voicechat.net.LeaveGroupPacket;
 import de.maxhenkel.voicechat.voice.client.ClientManager;
 import de.maxhenkel.voicechat.voice.client.ClientPlayerStateManager;
 import de.maxhenkel.voicechat.voice.client.ClientVoicechat;
@@ -25,20 +29,29 @@ import net.minecraft.network.chat.Component;
 
 /** The new voice chat menu. */
 final class HubScreen extends Screen {
-    private record Spot(int x, int y, int w, int h, Runnable action) {}
+    private record Spot(int x, int y, int w, int h, Runnable click, DoubleConsumer drag) {}
 
-    private static final String[] TABS = {"Players", "Overlay", "Presets", "Look"};
-    private static final int W = 320;
-    private static final int H = 220;
-    private static final int ROWS = 5;
-    private static int tab = 0;
+    private enum Page { PLAYERS, GROUPS, CREATE, PASSWORD, OVERLAY, COLOR, PRESETS, THEMES, EDITOR }
+
+    private static final String[] TABS = {"Players", "Groups", "Overlay", "Presets", "Themes"};
+    private static final Page[] TAB_PAGES = {Page.PLAYERS, Page.GROUPS, Page.OVERLAY, Page.PRESETS, Page.THEMES};
+    private static final String[] TYPE_NAMES = {"Normal", "Open", "Isolated"};
+    private static final int W = 340;
+    private static final int H = 236;
+    private static Page page = Page.PLAYERS;
 
     private final List<Spot> spots = new ArrayList<>();
     private EditBox search;
+    private EditBox groupName;
+    private EditBox password;
+    private Theme.Palette look;
+    private ClientGroup joining;
+    private DoubleConsumer dragging;
+    private int groupType;
+    private int part;
     private int left;
     private int top;
     private int scroll;
-    private UUID dragging;
 
     HubScreen() {
         super(Component.literal("Talent`s Simple Voice Chat"));
@@ -48,13 +61,33 @@ final class HubScreen extends Screen {
     protected void init() {
         left = (width - W) / 2;
         top = (height - H) / 2;
-        String old = search == null ? "" : search.getValue();
-        search = new EditBox(font, left + 8, top + 46, W - 16, 14, Component.literal("Search players"));
-        search.setHint(Component.literal("Search players..."));
-        search.setValue(old);
+        search = box(search, 48, "Search players...", 32);
         search.setResponder(text -> scroll = 0);
-        search.visible = tab == 0;
-        addRenderableWidget(search);
+        groupName = box(groupName, 70, "Group name", 24);
+        password = box(password, 106, "Password (leave empty for none)", 32);
+        showBoxes();
+    }
+
+    private EditBox box(EditBox old, int y, String hint, int length) {
+        EditBox box = new EditBox(font, left + 12, top + y, W - 24, 14, Component.literal(hint));
+        box.setHint(Component.literal(hint));
+        box.setMaxLength(length);
+        if (old != null) box.setValue(old.getValue());
+        addRenderableWidget(box);
+        return box;
+    }
+
+    private void showBoxes() {
+        search.visible = page == Page.PLAYERS;
+        groupName.visible = page == Page.CREATE;
+        password.visible = page == Page.CREATE || page == Page.PASSWORD;
+    }
+
+    private void open(Page next) {
+        page = next;
+        scroll = 0;
+        setFocused(null);
+        showBoxes();
     }
 
     @Override
@@ -65,45 +98,61 @@ final class HubScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
         Theme theme = Theme.current();
+        look = theme.palette();
         spots.clear();
-        g.fill(left, top, left + W, top + H, theme.panel);
-        g.fill(left, top, left + W, top + 2, theme.accent);
-        g.drawString(font, getTitle(), left + 8, top + 9, theme.title, false);
+        // soft shadow, outline, then the panel
+        Draw.box(g, left - 3, top - 2, W + 6, H + 7, 13, 0x50000000);
+        Draw.box(g, left - 1, top - 1, W + 2, H + 2, 11, Draw.alpha(look.accent(), 0.8f));
+        Draw.box(g, left, top, W, H, 10, look.top() | 0xFF000000, look.bottom() | 0xFF000000);
+        Draw.effect(g, look.effect(), left, top, W, H);
+        g.drawString(font, getTitle(), left + 12, top + 9, look.title(), true);
 
         for (int i = 0; i < TABS.length; i++) {
-            int index = i;
-            button(g, mouseX, mouseY, left + 8 + i * 77, top + 22, 73, 18, TABS[i], tab == i, () -> {
-                tab = index;
-                search.visible = index == 0;
-            });
+            Page target = TAB_PAGES[i];
+            boolean on = page == target || page == Page.EDITOR && i == 4 || page == Page.COLOR && i == 2
+                    || (page == Page.CREATE || page == Page.PASSWORD) && i == 1;
+            button(g, mouseX, mouseY, left + 10 + i * 65, top + 22, 60, 18, TABS[i], on, () -> open(target));
         }
 
-        switch (tab) {
-            case 0 -> players(g, mouseX, mouseY, theme);
-            case 1 -> overlay(g, mouseX, mouseY, theme);
-            case 2 -> presets(g, mouseX, mouseY, theme);
-            default -> look(g, mouseX, mouseY, theme);
+        switch (page) {
+            case PLAYERS -> players(g, mouseX, mouseY);
+            case GROUPS -> groups(g, mouseX, mouseY);
+            case CREATE -> create(g, mouseX, mouseY);
+            case PASSWORD -> askPassword(g, mouseX, mouseY);
+            case OVERLAY -> overlay(g, mouseX, mouseY);
+            case COLOR -> customColor(g, mouseX, mouseY);
+            case PRESETS -> presets(g, mouseX, mouseY);
+            case THEMES -> themes(g, mouseX, mouseY, theme);
+            case EDITOR -> editor(g, mouseX, mouseY);
         }
         bottomBar(g, mouseX, mouseY);
         super.render(g, mouseX, mouseY, delta);
     }
 
-    private void button(GuiGraphics g, int mx, int my, int x, int y, int w, int h, String label, boolean on, Runnable action) {
-        Theme theme = Theme.current();
-        boolean hover = mx >= x && mx < x + w && my >= y && my < y + h;
-        g.fill(x, y, x + w, y + h, on ? theme.accent : hover ? theme.hover : theme.button);
-        g.drawCenteredString(font, label, x + w / 2, y + (h - 8) / 2, theme.text);
-        spots.add(new Spot(x, y, w, h, action));
+    private boolean over(int mx, int my, int x, int y, int w, int h) {
+        return mx >= x && mx < x + w && my >= y && my < y + h;
     }
 
-    private List<PlayerState> shownPlayers() {
-        String wanted = search.getValue().toLowerCase(Locale.ROOT);
-        List<PlayerState> list = new ArrayList<>(ClientManager.getPlayerStateManager().getPlayerStates(false));
-        list.removeIf(p -> !p.getName().toLowerCase(Locale.ROOT).contains(wanted));
-        list.sort(Comparator.<PlayerState, Boolean>comparing(p -> !favorite(p.getUuid()))
-                .thenComparing(p -> p.getName().toLowerCase(Locale.ROOT)));
-        return list;
+    private void button(GuiGraphics g, int mx, int my, int x, int y, int w, int h, String label, boolean on, Runnable action) {
+        int color = on ? look.accent() : over(mx, my, x, y, w, h) ? look.hover() : look.button();
+        Draw.box(g, x, y, w, h, 6, color);
+        g.drawCenteredString(font, label, x + w / 2, y + (h - 8) / 2, look.text());
+        spots.add(new Spot(x, y, w, h, action, null));
     }
+
+    private void slider(GuiGraphics g, int x, int y, int w, double value, String label, int fill, DoubleConsumer change) {
+        double v = Math.max(0, Math.min(1, value));
+        Draw.box(g, x, y, w, 14, 7, look.button());
+        if (v > 0) Draw.box(g, x, y, Math.max(14, (int) (w * v)), 14, 7, fill);
+        g.drawCenteredString(font, label, x + w / 2, y + 3, look.text());
+        spots.add(new Spot(x, y, w, 14, null, mx -> change.accept(Math.max(0, Math.min(1, (mx - x) / (double) w)))));
+    }
+
+    private void note(GuiGraphics g, String text, int y) {
+        g.drawCenteredString(font, text, left + W / 2, top + y, look.title());
+    }
+
+    // ---------------------------------------------------------------- players
 
     private static boolean favorite(UUID id) {
         return Settings.flag("fav." + id, false);
@@ -124,139 +173,287 @@ final class HubScreen extends Screen {
         VoicechatClient.PLAYER_VOLUME_CONFIG.save();
     }
 
-    private void players(GuiGraphics g, int mx, int my, Theme theme) {
-        List<PlayerState> list = shownPlayers();
-        scroll = Math.max(0, Math.min(scroll, list.size() - ROWS));
-        if (list.isEmpty()) {
-            g.drawString(font, "No other voice chat players found.", left + 8, top + 70, theme.title, false);
-        }
+    private void players(GuiGraphics g, int mx, int my) {
+        String wanted = search.getValue().toLowerCase(Locale.ROOT);
+        List<PlayerState> list = new ArrayList<>(ClientManager.getPlayerStateManager().getPlayerStates(false));
+        list.removeIf(p -> !p.getName().toLowerCase(Locale.ROOT).contains(wanted));
+        list.sort(Comparator.<PlayerState, Boolean>comparing(p -> !favorite(p.getUuid()))
+                .thenComparing(p -> p.getName().toLowerCase(Locale.ROOT)));
+        scroll = Math.max(0, Math.min(scroll, list.size() - 5));
+        if (list.isEmpty()) note(g, "No other voice chat players found.", 90);
         ClientVoicechat client = ClientManager.getClient();
-        for (int row = 0; row < ROWS && row + scroll < list.size(); row++) {
+        for (int row = 0; row < 5 && row + scroll < list.size(); row++) {
             PlayerState player = list.get(row + scroll);
             UUID id = player.getUuid();
-            int y = top + 66 + row * 24;
+            int y = top + 68 + row * 26;
             boolean talking = client != null && client.getTalkCache().isTalking(id);
-            button(g, mx, my, left + 8, y, 20, 20, "*", favorite(id), () -> Settings.set("fav." + id, !favorite(id)));
-            g.drawString(font, font.plainSubstrByWidth(player.getName(), 86), left + 34, y + 6,
-                    talking ? 0xFF3DDC5C : theme.title, false);
-
-            int barX = left + 124;
-            g.fill(barX, y + 3, barX + 100, y + 17, theme.button);
-            g.fill(barX, y + 3, barX + (int) (volume(id) / 4.0 * 100), y + 17, theme.accent);
-            g.drawCenteredString(font, Math.round(volume(id) * 100) + "%", barX + 50, y + 6, theme.text);
-
-            button(g, mx, my, left + 232, y, 80, 20, volume(id) > 0 ? "Mute" : "Unmute", volume(id) <= 0,
+            Draw.box(g, left + 10, y - 2, W - 20, 24, 8, 0x40000000);
+            button(g, mx, my, left + 13, y, 20, 20, "*", favorite(id), () -> Settings.set("fav." + id, !favorite(id)));
+            g.drawString(font, font.plainSubstrByWidth(player.getName(), 90), left + 40, y + 6,
+                    talking ? 0xFF3DDC5C : look.text(), true);
+            slider(g, left + 136, y + 3, 110, volume(id) / 4.0, Math.round(volume(id) * 100) + "%", look.accent(),
+                    v -> VoicechatClient.PLAYER_VOLUME_CONFIG.setVolume(id, Math.round(v * 80) / 20.0));
+            button(g, mx, my, left + 254, y, 72, 20, volume(id) > 0 ? "Mute" : "Unmute", volume(id) <= 0,
                     () -> toggleMute(id));
         }
     }
 
-    private void overlay(GuiGraphics g, int mx, int my, Theme theme) {
-        int x = left + 60;
-        boolean on = Settings.flag("overlay.on", true);
-        boolean self = Settings.flag("overlay.self", true);
-        int color = Math.floorMod(Settings.whole("overlay.color", 1), Overlay.COLORS.length);
-        button(g, mx, my, x, top + 50, 200, 20, "Talking list: " + (on ? "ON" : "OFF"), on,
-                () -> Settings.set("overlay.on", !on));
-        button(g, mx, my, x, top + 74, 200, 20, "Show myself: " + (self ? "ON" : "OFF"), self,
-                () -> Settings.set("overlay.self", !self));
-        button(g, mx, my, x, top + 98, 200, 20, "Color: " + Overlay.COLOR_NAMES[color], false,
-                () -> Settings.set("overlay.color", (color + 1) % Overlay.COLORS.length));
-        button(g, mx, my, x, top + 122, 98, 20, "Smaller", false,
-                () -> Settings.set("overlay.scale", Math.max(0.5, Overlay.scale() - 0.25)));
-        button(g, mx, my, x + 102, top + 122, 98, 20, "Bigger", false,
-                () -> Settings.set("overlay.scale", Math.min(2.0, Overlay.scale() + 0.25)));
-        button(g, mx, my, x, top + 146, 200, 20, "Move it", false, () -> minecraft.setScreen(new MoveScreen()));
-        g.drawCenteredString(font, "Size " + Math.round(Overlay.scale() * 100) + "%", left + W / 2, top + 172, theme.title);
+    // ---------------------------------------------------------------- groups
+
+    private static boolean groupsAllowed() {
+        ClientVoicechat client = ClientManager.getClient();
+        return client != null && client.getConnection() != null && client.getConnection().getData().groupsEnabled();
     }
 
-    private void presets(GuiGraphics g, int mx, int my, Theme theme) {
+    private static List<String> members(UUID group) {
+        List<String> names = new ArrayList<>();
+        for (PlayerState state : ClientManager.getPlayerStateManager().getPlayerStates(true)) {
+            if (group.equals(state.getGroup())) names.add(state.getName());
+        }
+        names.sort(String.CASE_INSENSITIVE_ORDER);
+        return names;
+    }
+
+    private void groups(GuiGraphics g, int mx, int my) {
+        if (!groupsAllowed()) {
+            note(g, "Groups are not available on this server.", 100);
+            return;
+        }
+        ClientGroup mine = ClientManager.getPlayerStateManager().getGroup();
+        if (mine != null) {
+            List<String> names = members(mine.getId());
+            scroll = Math.max(0, Math.min(scroll, names.size() - 8));
+            note(g, "You are in: " + mine.getName() + " (" + names.size() + ")", 50);
+            for (int i = 0; i < 8 && i + scroll < names.size(); i++) {
+                int x = left + 16 + i % 2 * 158;
+                int y = top + 66 + i / 2 * 24;
+                Draw.box(g, x, y, 150, 20, 8, 0x50000000);
+                g.drawString(font, font.plainSubstrByWidth(names.get(i + scroll), 138), x + 7, y + 6, look.text(), true);
+            }
+            button(g, mx, my, left + 110, top + 176, 120, 20, "Leave group", false,
+                    () -> ClientServerNetManager.sendToServer(new LeaveGroupPacket()));
+            return;
+        }
+        List<ClientGroup> list = new ArrayList<>(ClientManager.getGroupManager().getGroups());
+        list.removeIf(ClientGroup::isHidden);
+        list.sort(Comparator.comparing(ClientGroup::getName, String.CASE_INSENSITIVE_ORDER));
+        scroll = Math.max(0, Math.min(scroll, list.size() - 4));
+        if (list.isEmpty()) note(g, "No groups yet. Make the first one!", 100);
+        for (int row = 0; row < 4 && row + scroll < list.size(); row++) {
+            ClientGroup group = list.get(row + scroll);
+            int y = top + 50 + row * 30;
+            Draw.box(g, left + 10, y, W - 20, 26, 8, 0x50000000);
+            String name = group.getName() + (group.hasPassword() ? " (locked)" : "");
+            g.drawString(font, font.plainSubstrByWidth(name, 200), left + 18, y + 4, look.text(), true);
+            g.drawString(font, font.plainSubstrByWidth(String.join(", ", members(group.getId())), 225),
+                    left + 18, y + 15, look.title(), false);
+            button(g, mx, my, left + 260, y + 3, 64, 20, "Join", false, () -> {
+                if (group.hasPassword()) {
+                    joining = group;
+                    password.setValue("");
+                    open(Page.PASSWORD);
+                } else {
+                    ClientServerNetManager.sendToServer(new JoinGroupPacket(group.getId(), null));
+                }
+            });
+        }
+        button(g, mx, my, left + 110, top + 176, 120, 20, "+ Create group", false, () -> {
+            password.setValue("");
+            open(Page.CREATE);
+        });
+    }
+
+    private void create(GuiGraphics g, int mx, int my) {
+        note(g, "New group", 52);
+        button(g, mx, my, left + 70, top + 132, 200, 20, "Type: " + TYPE_NAMES[groupType], false,
+                () -> groupType = (groupType + 1) % TYPE_NAMES.length);
+        button(g, mx, my, left + 70, top + 162, 98, 20, "Back", false, () -> open(Page.GROUPS));
+        button(g, mx, my, left + 172, top + 162, 98, 20, "Create", true, () -> {
+            String name = groupName.getValue().trim();
+            if (name.isEmpty()) return;
+            Group.Type type = groupType == 1 ? Group.Type.OPEN : groupType == 2 ? Group.Type.ISOLATED : Group.Type.NORMAL;
+            String secret = password.getValue().isEmpty() ? null : password.getValue();
+            ClientServerNetManager.sendToServer(new CreateGroupPacket(name, secret, type));
+            open(Page.GROUPS);
+        });
+    }
+
+    private void askPassword(GuiGraphics g, int mx, int my) {
+        note(g, "Password for " + (joining == null ? "group" : joining.getName()), 90);
+        button(g, mx, my, left + 70, top + 140, 98, 20, "Back", false, () -> open(Page.GROUPS));
+        button(g, mx, my, left + 172, top + 140, 98, 20, "Join", true, () -> {
+            if (joining != null) {
+                ClientServerNetManager.sendToServer(new JoinGroupPacket(joining.getId(), password.getValue()));
+            }
+            open(Page.GROUPS);
+        });
+    }
+
+    // ---------------------------------------------------------------- talking list
+
+    private void overlay(GuiGraphics g, int mx, int my) {
+        boolean on = Settings.flag("overlay.on", true);
+        boolean self = Settings.flag("overlay.self", true);
+        button(g, mx, my, left + 12, top + 48, 156, 20, "Talking list: " + (on ? "ON" : "OFF"), on,
+                () -> Settings.set("overlay.on", !on));
+        button(g, mx, my, left + 172, top + 48, 156, 20, "Show myself: " + (self ? "ON" : "OFF"), self,
+                () -> Settings.set("overlay.self", !self));
+        button(g, mx, my, left + 12, top + 72, 76, 20, "Smaller", false,
+                () -> Settings.set("overlay.scale", Math.max(0.5, Overlay.scale() - 0.25)));
+        button(g, mx, my, left + 92, top + 72, 76, 20, "Bigger", false,
+                () -> Settings.set("overlay.scale", Math.min(2.0, Overlay.scale() + 0.25)));
+        button(g, mx, my, left + 172, top + 72, 156, 20, "Move it (" + Math.round(Overlay.scale() * 100) + "%)", false,
+                () -> minecraft.setScreen(new MoveScreen()));
+
+        note(g, "Color: " + Overlay.COLOR_NAMES[Overlay.index()], 100);
+        for (int i = 0; i < Overlay.COLOR_NAMES.length; i++) {
+            int index = i;
+            int x = left + 22 + i % 10 * 30;
+            int y = top + 114 + i / 10 * 30;
+            if (Overlay.index() == i) Draw.box(g, x - 2, y - 2, 28, 28, 14, 0xFFFFFFFF);
+            Draw.box(g, x, y, 24, 24, 12, Overlay.colorOf(i));
+            spots.add(new Spot(x, y, 24, 24, () -> Settings.set("overlay.color", index), null));
+        }
+        button(g, mx, my, left + 95, top + 180, 150, 18, "Mix your own color", false, () -> {
+            Settings.set("overlay.color", Overlay.CUSTOM);
+            open(Page.COLOR);
+        });
+    }
+
+    private void rgb(GuiGraphics g, int x, int y, int w, int color, String key) {
+        String[] names = {"Red", "Green", "Blue"};
+        int[] fills = {0xFFB83030, 0xFF2E8B3A, 0xFF2F56C0};
+        for (int i = 0; i < 3; i++) {
+            int shift = 16 - i * 8;
+            int value = color >> shift & 255;
+            slider(g, x, y + i * 20, w, value / 255.0, names[i] + " " + value, fills[i],
+                    v -> Settings.data.setProperty(key,
+                            String.valueOf(color & ~(255 << shift) | (int) Math.round(v * 255) << shift)));
+        }
+    }
+
+    private void customColor(GuiGraphics g, int mx, int my) {
+        note(g, "Your talking list color", 52);
+        Draw.box(g, left + 140, top + 68, 60, 30, 10, 0xFF000000 | Overlay.custom());
+        rgb(g, left + 70, top + 108, 200, Overlay.custom(), "overlay.custom");
+        button(g, mx, my, left + 120, top + 178, 100, 20, "Done", true, () -> open(Page.OVERLAY));
+    }
+
+    // ---------------------------------------------------------------- presets
+
+    private void presets(GuiGraphics g, int mx, int my) {
         for (int i = 0; i < Presets.NAMES.length; i++) {
             int index = i;
-            int y = top + 54 + i * 28;
-            g.drawString(font, Presets.NAMES[i], left + 20, y + 6, theme.title, false);
-            button(g, mx, my, left + 100, y, 98, 20, "Save current", false, () -> Presets.save(index));
-            button(g, mx, my, left + 202, y, 98, 20, Presets.exists(i) ? "Use" : "Empty", false,
+            int y = top + 54 + i * 30;
+            Draw.box(g, left + 10, y - 3, W - 20, 26, 8, 0x40000000);
+            g.drawString(font, Presets.NAMES[i], left + 20, y + 6, look.text(), true);
+            button(g, mx, my, left + 110, y, 104, 20, "Save current", false, () -> Presets.save(index));
+            button(g, mx, my, left + 220, y, 104, 20, Presets.exists(i) ? "Use" : "Empty", false,
                     () -> Presets.load(index));
         }
         double all = VoicechatClient.CLIENT_CONFIG.voiceChatVolume.get();
-        g.drawString(font, "Everyone: " + Math.round(all * 100) + "%", left + 20, top + 146, theme.title, false);
-        button(g, mx, my, left + 100, top + 140, 98, 20, "Quieter", false, () -> everyone(all - 0.1));
-        button(g, mx, my, left + 202, top + 140, 98, 20, "Louder", false, () -> everyone(all + 0.1));
+        note(g, "Everyone's volume", 152);
+        slider(g, left + 60, top + 168, 220, all / 3.0, Math.round(all * 100) + "%", look.accent(),
+                v -> VoicechatClient.CLIENT_CONFIG.voiceChatVolume.set(Math.round(v * 60) / 20.0).save());
     }
 
-    private static void everyone(double value) {
-        VoicechatClient.CLIENT_CONFIG.voiceChatVolume.set(Math.max(0.0, Math.min(3.0, value))).save();
-    }
+    // ---------------------------------------------------------------- themes
 
-    private void look(GuiGraphics g, int mx, int my, Theme theme) {
+    private void themes(GuiGraphics g, int mx, int my, Theme current) {
         Theme[] all = Theme.values();
         for (int i = 0; i < all.length; i++) {
-            int index = i;
-            button(g, mx, my, left + 60, top + 52 + i * 26, 200, 22, all[i].label, theme == all[i], () -> {
-                Settings.set("theme", index);
+            Theme theme = all[i];
+            Theme.Palette p = theme.palette();
+            int x = left + 12 + i % 3 * 106;
+            int y = top + 48 + i / 3 * 27;
+            boolean on = theme == current;
+            if (on || over(mx, my, x, y, 102, 23)) Draw.box(g, x - 2, y - 2, 106, 27, 10, on ? 0xFFFFFFFF : 0x80FFFFFF);
+            Draw.box(g, x, y, 102, 23, 8, p.top() | 0xFF000000, p.bottom() | 0xFF000000);
+            Draw.box(g, x + 6, y + 8, 7, 7, 3, p.accent());
+            g.drawString(font, theme.label, x + 18, y + 8, p.title(), false);
+            spots.add(new Spot(x, y, 102, 23, () -> {
+                Settings.set("theme", theme.ordinal());
                 // Normal goes straight back to the original Simple Voice Chat menu
-                if (all[index] == Theme.NORMAL) TalentVoice.openOriginal();
-            });
+                if (theme == Theme.NORMAL) TalentVoice.openOriginal();
+            }, null));
         }
-        g.drawCenteredString(font, "Normal = the original menu", left + W / 2, top + 162, theme.title);
+        button(g, mx, my, left + 95, top + 184, 150, 18, "Customise My Theme", false, () -> {
+            Settings.set("theme", Theme.CUSTOM.ordinal());
+            open(Page.EDITOR);
+        });
     }
+
+    private void editor(GuiGraphics g, int mx, int my) {
+        for (int i = 0; i < Theme.PARTS.length; i++) {
+            int index = i;
+            int x = left + 12 + i % 3 * 106;
+            int y = top + 46 + i / 3 * 22;
+            button(g, mx, my, x, y, 102, 19, Theme.PARTS[i], part == i, () -> part = index);
+            Draw.box(g, x + 5, y + 5, 9, 9, 4, 0xFF000000 | Theme.custom(i));
+        }
+        int[] quick = {0xFFFFFF, 0x101014, 0xD83A3A, 0xF08C28, 0xF2D33C, 0x45B649, 0x14A89A, 0x2F8FE8,
+                0x3B3FBF, 0x7A3FD1, 0xD13FB4, 0xF27A9E};
+        for (int i = 0; i < quick.length; i++) {
+            int color = quick[i];
+            int x = left + 16 + i * 26;
+            Draw.box(g, x, top + 92, 20, 20, 10, 0xFF000000 | color);
+            spots.add(new Spot(x, top + 92, 20, 20, () -> Settings.set("custom." + part, color), null));
+        }
+        rgb(g, left + 16, top + 117, 180, Theme.custom(part), "custom." + part);
+        Theme.Effect[] effects = Theme.Effect.values();
+        int effect = Math.floorMod(Settings.whole("custom.effect", 1), effects.length);
+        button(g, mx, my, left + 206, top + 116, 120, 18, "FX: " + effects[effect].label, false,
+                () -> Settings.set("custom.effect", (effect + 1) % effects.length));
+        double solid = Settings.number("custom.solid", 0.94);
+        slider(g, left + 206, top + 139, 120, (solid - 0.4) / 0.6, "Solid " + Math.round(solid * 100) + "%",
+                look.accent(), v -> Settings.data.setProperty("custom.solid", String.valueOf(0.4 + v * 0.6)));
+        button(g, mx, my, left + 206, top + 157, 120, 18, "Reset colors", false, () -> {
+            for (int i = 0; i < Theme.PARTS.length; i++) Settings.data.remove("custom." + i);
+            Settings.save();
+        });
+        button(g, mx, my, left + 120, top + 182, 100, 18, "Done", true, () -> open(Page.THEMES));
+    }
+
+    // ---------------------------------------------------------------- bottom row and controls
 
     private void bottomBar(GuiGraphics g, int mx, int my) {
         ClientPlayerStateManager state = ClientManager.getPlayerStateManager();
-        ClientVoicechat client = ClientManager.getClient();
         int y = top + H - 28;
-        button(g, mx, my, left + 8, y, 57, 20, state.isMuted() ? "Unmute" : "Mute", state.isMuted(), () -> {
-            state.setMuted(!state.isMuted());
+        button(g, mx, my, left + 10, y, 77, 20, state.isMuted() ? "Unmute" : "Mute", state.isMuted(),
+                () -> state.setMuted(!state.isMuted()));
+        button(g, mx, my, left + 91, y, 77, 20, state.isDisabled() ? "Undeafen" : "Deafen", state.isDisabled(), () -> {
+            if (state.canEnable()) state.setDisabled(!state.isDisabled());
         });
-        button(g, mx, my, left + 69, y, 57, 20, state.isDisabled() ? "Undeafen" : "Deafen", state.isDisabled(), () -> {
-              if (state.canEnable()) state.setDisabled(!state.isDisabled());
-        });
-        button(g, mx, my, left + 130, y, 57, 20, "Group", false, () -> {
-            if (client == null || client.getConnection() == null
-                    || !client.getConnection().getData().groupsEnabled()) return;
-            ClientGroup group = state.getGroup();
-            minecraft.setScreen(group != null ? new GroupScreen(group) : new JoinGroupScreen());
-        });
-        button(g, mx, my, left + 191, y, 60, 20, "Settings", false,
+        button(g, mx, my, left + 172, y, 77, 20, "Settings", false,
                 () -> minecraft.setScreen(new VoiceChatSettingsScreen()));
-        button(g, mx, my, left + 255, y, 57, 20, "Original", false, TalentVoice::openOriginal);
+        button(g, mx, my, left + 253, y, 77, 20, "Original", false, TalentVoice::openOriginal);
     }
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        double mx = event.x();
-        double my = event.y();
         if (super.mouseClicked(event, doubleClick)) return true;
         setFocused(null);
-        if (tab == 0) {
-            List<PlayerState> list = shownPlayers();
-            for (int row = 0; row < ROWS && row + scroll < list.size(); row++) {
-                int y = top + 66 + row * 24;
-                if (mx >= left + 124 && mx <= left + 224 && my >= y + 3 && my < y + 17) {
-                    dragging = list.get(row + scroll).getUuid();
-                    slide(mx);
-                    return true;
-                }
+        int mx = (int) event.x();
+        int my = (int) event.y();
+        // newest first, so whatever is drawn on top wins
+        for (int i = spots.size() - 1; i >= 0; i--) {
+            Spot s = spots.get(i);
+            if (!over(mx, my, s.x(), s.y(), s.w(), s.h())) continue;
+            if (s.drag() != null) {
+                dragging = s.drag();
+                dragging.accept(event.x());
+            } else {
+                s.click().run();
             }
-        }
-        for (Spot s : spots) {
-            if (mx >= s.x() && mx < s.x() + s.w() && my >= s.y() && my < s.y() + s.h()) {
-                s.action().run();
-                return true;
-            }
+            return true;
         }
         return false;
-    }
-
-    private void slide(double mx) {
-        double value = Math.max(0, Math.min(1, (mx - (left + 124)) / 100.0)) * 4.0;
-        VoicechatClient.PLAYER_VOLUME_CONFIG.setVolume(dragging, Math.round(value * 20) / 20.0);
     }
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
         if (dragging == null) return super.mouseDragged(event, dx, dy);
-        slide(event.x());
+        dragging.accept(event.x());
         return true;
     }
 
@@ -265,6 +462,7 @@ final class HubScreen extends Screen {
         if (dragging == null) return super.mouseReleased(event);
         dragging = null;
         VoicechatClient.PLAYER_VOLUME_CONFIG.save();
+        Settings.save();
         return true;
     }
 
@@ -276,8 +474,9 @@ final class HubScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
-        // the voice chat key (V) closes the menu, unless you are typing a name
-        if (!search.isFocused() && KeyEvents.KEY_VOICE_CHAT.matches(event)) {
+        // your voice chat key closes the menu, unless you are typing
+        boolean typing = getFocused() instanceof EditBox;
+        if (!typing && KeyEvents.KEY_VOICE_CHAT.matches(event)) {
             onClose();
             return true;
         }

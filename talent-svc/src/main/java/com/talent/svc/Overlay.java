@@ -11,15 +11,38 @@ import net.minecraft.client.gui.GuiGraphics;
 
 /** The "who is talking" list on your screen. */
 final class Overlay {
-    static final String[] COLOR_NAMES = {"White", "Green", "Sky", "Pink", "Gold", "Red"};
-    static final int[] COLORS = {0xFFFFFFFF, 0xFF5CE68A, 0xFF6FC3FF, 0xFFFF7EC8, 0xFFFFC940, 0xFFFF5C5C};
+    static final String[] COLOR_NAMES = {"White", "Green", "Sky", "Pink", "Gold", "Red", "Purple", "Orange",
+            "Yellow", "Lime", "Mint", "Teal", "Blue", "Lavender", "Magenta", "Coral", "Silver", "Peach",
+            "Rainbow", "Custom"};
+    private static final int[] COLORS = {0xFFFFFFFF, 0xFF5CE68A, 0xFF6FC3FF, 0xFFFF7EC8, 0xFFFFC940, 0xFFFF5C5C,
+            0xFFB38CFF, 0xFFFF9640, 0xFFFFF25C, 0xFFB6FF3D, 0xFF9CFFD6, 0xFF2FD6C3, 0xFF4F7CFF, 0xFFD6C4FF,
+            0xFFFF4FE0, 0xFFFF7F66, 0xFFC0C8D2, 0xFFFFC9A3};
+    static final int RAINBOW = 18;
+    static final int CUSTOM = 19;
 
     static double scale() {
         return Math.max(0.5, Math.min(2.0, Settings.number("overlay.scale", 1.0)));
     }
 
+    static int index() {
+        return Math.floorMod(Settings.whole("overlay.color", 1), COLOR_NAMES.length);
+    }
+
+    static int custom() {
+        return Settings.whole("overlay.custom", 0x00E5FF) & 0xFFFFFF;
+    }
+
+    static int colorOf(int i) {
+        if (i == CUSTOM) return 0xFF000000 | custom();
+        if (i == RAINBOW) {
+            float hue = (System.currentTimeMillis() % 4000L) / 4000f;
+            return 0xFF000000 | java.awt.Color.HSBtoRGB(hue, 0.65f, 1f);
+        }
+        return COLORS[i];
+    }
+
     static int color() {
-        return COLORS[Math.floorMod(Settings.whole("overlay.color", 1), COLORS.length)];
+        return colorOf(index());
     }
 
     static List<String> talking() {
@@ -51,9 +74,9 @@ final class Overlay {
         int y = 0;
         for (String name : names) {
             int w = mc.font.width(name) + 14;
-            g.fill(0, y, w, y + 13, 0x90000000);
-            g.fill(0, y, 3, y + 13, color());
-            g.drawString(mc.font, name, 8, y + 3, color(), true);
+            Draw.box(g, 0, y, w, 13, 5, 0x90000000);
+            Draw.box(g, 3, y + 3, 2, 7, 1, color());
+            g.drawString(mc.font, name, 9, y + 3, color(), true);
             y += 15;
         }
         g.pose().popMatrix();
