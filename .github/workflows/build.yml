@@ -27,3 +27,11 @@ jobs:
         with:
           name: talents-simple-voice-chat
           path: talent-svc/build/libs/*.jar
+      - name: Probe
+        if: always()
+        run: |
+          CP=$(find ~/.gradle .gradle -name '*.jar' \( -path '*minecraft*' -o -path '*fabric-rendering-v1*' \) ! -name '*sources*' 2>/dev/null | tr '\n' ':')
+          echo "$CP" | tr ':' '\n' | grep -i 'merged\|rendering' | head
+          J="$JAVA_HOME/bin/javap"
+          for c in net.minecraft.client.renderer.SkyRenderer net.minecraft.client.renderer.state.SkyRenderState net.minecraft.gizmos.Gizmos net.minecraft.gizmos.GizmoStyle net.minecraft.gizmos.GizmoProperties net.minecraft.client.renderer.fog.FogRenderer net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents 'net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents$BeforeBlockOutline' net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext net.minecraft.client.renderer.state.BlockOutlineRenderState net.minecraft.client.renderer.state.CameraRenderState; do echo "=== $c"; $J -cp "$CP" -p "$c" | grep -v lambda; done
+          for c in net.minecraft.client.renderer.LevelRenderer net.minecraft.client.Minecraft; do echo "=== $c"; $J -cp "$CP" -p "$c" | grep -iE 'sky|outline|gizmo'; done
