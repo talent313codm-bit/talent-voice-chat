@@ -206,10 +206,10 @@ final class HubScreen extends Screen {
         ClientVoicechat client = ClientManager.getClient();
         int y = top + H - 28;
         button(g, mx, my, left + 8, y, 57, 20, state.isMuted() ? "Unmute" : "Mute", state.isMuted(), () -> {
-            if (!state.isForceMuted()) state.setMuted(!state.isMuted());
+            state.setMuted(!state.isMuted());
         });
         button(g, mx, my, left + 69, y, 57, 20, state.isDisabled() ? "Undeafen" : "Deafen", state.isDisabled(), () -> {
-            if (state.canEnable() && !state.isForceDisabled()) state.setDisabled(!state.isDisabled());
+              if (state.canEnable()) state.setDisabled(!state.isDisabled());
         });
         button(g, mx, my, left + 130, y, 57, 20, "Group", false, () -> {
             if (client == null || client.getConnection() == null
