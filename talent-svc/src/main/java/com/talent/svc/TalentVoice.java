@@ -4,6 +4,7 @@ import de.maxhenkel.voicechat.gui.VoiceChatScreen;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.minecraft.client.Minecraft;
@@ -41,6 +42,14 @@ public class TalentVoice implements ClientModInitializer {
                 }).bounds(width / 2 - 50, height / 2 + 44, 100, 20).build());
             }
         });
+
+        // sky extras and your block outline, redrawn every frame
+        WorldRenderEvents.END_EXTRACTION.register(context -> {
+            SkyFx.draw();
+            BlockLook.draw();
+        });
+        // hide the normal black outline while yours is on
+        WorldRenderEvents.BEFORE_BLOCK_OUTLINE.register((context, outline) -> !BlockLook.on());
 
         HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("talentsvc", "talking"),
                 (graphics, delta) -> Overlay.draw(graphics));

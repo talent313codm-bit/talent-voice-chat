@@ -1,10 +1,11 @@
 {
   "schemaVersion": 1,
   "id": "talentsvc",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "name": "Talent`s Simple Voice Chat",
   "description": "Extra menus, themes, talking overlay and presets for Simple Voice Chat. Made By Talent.",
   "environment": "client",
+  "mixins": ["talentsvc.mixins.json"],
   "entrypoints": { "client": ["com.talent.svc.TalentVoice"] },
   "depends": {
     "minecraft": "1.21.11",

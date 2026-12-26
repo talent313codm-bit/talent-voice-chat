@@ -37,9 +37,9 @@ import net.minecraft.network.chat.Component;
 final class HubScreen extends Screen {
     private record Spot(int x, int y, int w, int h, Runnable click, DoubleConsumer drag, String name) {}
 
-    private enum Page { PLAYERS, GROUPS, CREATE, PASSWORD, OVERLAY, COLOR, PRESETS, THEMES, EDITOR, SETTINGS, TRAIL }
+    private enum Page { PLAYERS, GROUPS, CREATE, PASSWORD, OVERLAY, COLOR, PRESETS, THEMES, EDITOR, SETTINGS, TRAIL, BLOCK }
 
-    private static final String[] TABS = {"Players", "Groups", "Overlay", "Presets", "Themes"};
+    private static final String[] TABS = {"Players", "Groups", "Sky Overlay", "Presets", "Themes"};
     private static final Page[] TAB_PAGES = {Page.PLAYERS, Page.GROUPS, Page.OVERLAY, Page.PRESETS, Page.THEMES};
     private static final String[] TYPE_NAMES = {"Normal", "Open", "Isolated"};
     private static final int W = 340;
@@ -61,7 +61,7 @@ final class HubScreen extends Screen {
     private int themePage = -1;
     private Theme.Palette shown;
     private final Deque<Trail.Point> preview = new ArrayDeque<>();
-    private String mixing = "overlay.custom";
+    private String mixing = "block.custom";
     private EditBox search;
     private EditBox groupName;
     private EditBox password;
@@ -147,7 +147,7 @@ final class HubScreen extends Screen {
         int current = 0;
         for (int i = 0; i < TABS.length; i++) {
             Page target = TAB_PAGES[i];
-            boolean on = page == target || page == Page.EDITOR && i == 4 || (page == Page.COLOR || page == Page.TRAIL) && i == 2
+            boolean on = page == target || page == Page.EDITOR && i == 4 || (page == Page.COLOR || page == Page.TRAIL || page == Page.BLOCK) && i == 2
                     || (page == Page.CREATE || page == Page.PASSWORD) && i == 1;
             if (on) current = i;
             button(g, mouseX, mouseY, left + 10 + i * 65, top + 22, 60, 18, TABS[i], on && !look.liquid(),
@@ -189,6 +189,7 @@ final class HubScreen extends Screen {
             case EDITOR -> editor(g, mouseX, mouseY);
             case SETTINGS -> settings(g, mouseX, mouseY);
             case TRAIL -> trail(g, mouseX, mouseY);
+            case BLOCK -> blockPage(g, mouseX, mouseY);
         }
         super.render(g, mouseX, mouseY, delta);
         g.pose().popMatrix();
@@ -421,32 +422,78 @@ final class HubScreen extends Screen {
     private void overlay(GuiGraphics g, int mx, int my) {
         boolean on = Settings.flag("overlay.on", true);
         boolean self = Settings.flag("overlay.self", true);
-        button(g, mx, my, left + 12, top + 48, 156, 20, "Talking list: " + (on ? "ON" : "OFF"), on,
+        button(g, mx, my, left + 12, top + 44, 156, 17, "Talking list: " + (on ? "ON" : "OFF"), on,
                 () -> Settings.set("overlay.on", !on));
-        button(g, mx, my, left + 172, top + 48, 156, 20, "Show myself: " + (self ? "ON" : "OFF"), self,
+        button(g, mx, my, left + 172, top + 44, 156, 17, "Show myself: " + (self ? "ON" : "OFF"), self,
                 () -> Settings.set("overlay.self", !self));
-        button(g, mx, my, left + 12, top + 72, 76, 20, "Smaller", false,
+        button(g, mx, my, left + 12, top + 64, 76, 17, "Smaller", false,
                 () -> Settings.set("overlay.scale", Math.max(0.5, Overlay.scale() - 0.25)));
-        button(g, mx, my, left + 92, top + 72, 76, 20, "Bigger", false,
+        button(g, mx, my, left + 92, top + 64, 76, 17, "Bigger", false,
                 () -> Settings.set("overlay.scale", Math.min(2.0, Overlay.scale() + 0.25)));
-        button(g, mx, my, left + 172, top + 72, 156, 20, "Move it (" + Math.round(Overlay.scale() * 100) + "%)", false,
+        button(g, mx, my, left + 172, top + 64, 156, 17, "Move it (" + Math.round(Overlay.scale() * 100) + "%)", false,
                 () -> minecraft.setScreen(new MoveScreen()));
 
-        note(g, "Color: " + Overlay.COLOR_NAMES[Overlay.index()], 100);
-        for (int i = 0; i < Overlay.COLOR_NAMES.length; i++) {
+        button(g, mx, my, left + 12, top + 86, 316, 15, "Sky Overlay: " + (SkyFx.on() ? "ON" : "OFF"), SkyFx.on(),
+                () -> Settings.set("sky.on", !SkyFx.on()));
+        for (int i = 0; i < SkyFx.NAMES.length; i++) {
             int index = i;
-            int x = left + 22 + i % 10 * 30;
-            int y = top + 114 + i / 10 * 30;
-            if (Overlay.index() == i) Draw.box(g, x - 2, y - 2, 28, 28, 14, 0xFFFFFFFF);
-            Draw.box(g, x, y, 24, 24, 12, Overlay.colorOf(i));
-            spots.add(new Spot(x, y, 24, 24, () -> Settings.set("overlay.color", index), null, Overlay.COLOR_NAMES[i]));
+            button(g, mx, my, left + 12 + i % 3 * 106, top + 105 + i / 3 * 18, 102, 15, SkyFx.NAMES[i],
+                    SkyFx.on() && SkyFx.pick() == i, () -> {
+                        Settings.set("sky.pick", index);
+                        Settings.set("sky.on", true);
+                    });
         }
-        button(g, mx, my, left + 12, top + 180, 156, 18, "Mix your own color", false, () -> {
-            Settings.set("overlay.color", Overlay.CUSTOM);
-            mixing = "overlay.custom";
+        button(g, mx, my, left + 12, top + 182, 156, 18, "Crosshair trail...", Trail.on(), () -> open(Page.TRAIL));
+        button(g, mx, my, left + 172, top + 182, 156, 18, "Block outline...", BlockLook.on(), () -> open(Page.BLOCK));
+    }
+
+    private void nextSky() {
+        // goes through every sky, then off
+        if (!SkyFx.on()) {
+            Settings.set("sky.on", true);
+            Settings.set("sky.pick", 0);
+        } else if (SkyFx.pick() == SkyFx.NAMES.length - 1) {
+            Settings.set("sky.on", false);
+        } else {
+            Settings.set("sky.pick", SkyFx.pick() + 1);
+        }
+    }
+
+    private static String skyName() {
+        return SkyFx.on() ? SkyFx.NAMES[SkyFx.pick()] : "Off";
+    }
+
+    // ---------------------------------------------------------------- Minecraft block outline
+
+    private void blockSlider(GuiGraphics g, int y, String name, String key, double value, double min, double max,
+            String shownValue) {
+        slider(g, left + 12, top + y, 316, (value - min) / (max - min), name + " " + shownValue, look.accent(),
+                v -> Settings.data.setProperty(key, String.valueOf(Math.round((min + v * (max - min)) * 20) / 20.0)));
+    }
+
+    private void blockPage(GuiGraphics g, int mx, int my) {
+        onOff(g, mx, my, left + 12, top + 44, "Block outline", "block.on", BlockLook.on());
+        button(g, mx, my, left + 172, top + 44, 156, 17, "Style: " + BlockLook.STYLES[BlockLook.style()], false,
+                () -> Settings.set("block.style", (BlockLook.style() + 1) % BlockLook.STYLES.length));
+        button(g, mx, my, left + 12, top + 64, 156, 17, "Color: " + BlockLook.colorName(), false,
+                () -> Settings.set("block.color", (BlockLook.colorPick() + 1) % (Overlay.COLOR_NAMES.length + 1)));
+        button(g, mx, my, left + 172, top + 64, 156, 17, "Mix outline color", false, () -> {
+            Settings.set("block.color", Overlay.CUSTOM + 1);
+            mixing = "block.custom";
             open(Page.COLOR);
         });
-        button(g, mx, my, left + 172, top + 180, 156, 18, "Crosshair trail...", Trail.on(), () -> open(Page.TRAIL));
+        onOff(g, mx, my, left + 12, top + 84, "Glow", "block.glow", Settings.flag("block.glow", true));
+        onOff(g, mx, my, left + 172, top + 84, "Pulse", "block.pulse", Settings.flag("block.pulse", false));
+        onOff(g, mx, my, left + 12, top + 104, "Fill the block", "block.filled", Settings.flag("block.filled", false));
+        button(g, mx, my, left + 172, top + 104, 156, 17, "Rainbow", BlockLook.colorPick() == Overlay.RAINBOW + 1,
+                () -> Settings.set("block.color", Overlay.RAINBOW + 1));
+        blockSlider(g, 128, "Thickness", "block.thick", BlockLook.thickness(), 1, 10,
+                String.valueOf(BlockLook.thickness()));
+        blockSlider(g, 145, "Fill strength", "block.fill", BlockLook.fill(), 0.05, 0.8,
+                Math.round(BlockLook.fill() * 100) + "%");
+        blockSlider(g, 162, "Pulse and rainbow speed", "block.speed", BlockLook.speed(), 0.25, 4,
+                BlockLook.speed() + "x");
+        button(g, mx, my, left + 120, top + 182, 100, 18, "Back", true, () -> open(Page.OVERLAY));
     }
 
     private void onOff(GuiGraphics g, int mx, int my, int x, int y, String name, String key, boolean now) {
@@ -552,12 +599,12 @@ final class HubScreen extends Screen {
 
     private void customColor(GuiGraphics g, int mx, int my) {
         boolean forTrail = mixing.startsWith("trail");
-        int color = forTrail ? Trail.custom() : Overlay.custom();
-        note(g, forTrail ? "Your crosshair trail color" : "Your talking list color", 52);
+        int color = forTrail ? Trail.custom() : BlockLook.custom();
+        note(g, forTrail ? "Your crosshair trail color" : "Your block outline color", 52);
         Draw.box(g, left + 140, top + 68, 60, 30, 10, 0xFF000000 | color);
         rgb(g, left + 70, top + 108, 200, color, mixing);
         button(g, mx, my, left + 120, top + 178, 100, 20, "Done", true,
-                () -> open(forTrail ? Page.TRAIL : Page.OVERLAY));
+                () -> open(forTrail ? Page.TRAIL : Page.BLOCK));
     }
 
     // ---------------------------------------------------------------- presets
@@ -602,9 +649,10 @@ final class HubScreen extends Screen {
                 if (theme == Theme.NORMAL) TalentVoice.openOriginal();
             }, null, theme.label + " theme"));
         }
-        button(g, mx, my, left + 70, top + 170, 40, 15, "<", false, () -> themePage--);
-        note(g, "Page " + (themePage + 1) + " of " + pages, 174);
-        button(g, mx, my, left + 230, top + 170, 40, 15, ">", false, () -> themePage++);
+        button(g, mx, my, left + 12, top + 170, 30, 15, "<", false, () -> themePage--);
+        g.drawCenteredString(font, "Page " + (themePage + 1) + " of " + pages, left + 100, top + 174, look.title());
+        button(g, mx, my, left + 158, top + 170, 30, 15, ">", false, () -> themePage++);
+        button(g, mx, my, left + 196, top + 170, 132, 15, "Sky: " + skyName(), SkyFx.on(), this::nextSky);
         button(g, mx, my, left + 12, top + 188, 156, 17, "Customise My Theme", false, () -> {
             Settings.set("theme", Theme.CUSTOM.ordinal());
             open(Page.EDITOR);
@@ -693,7 +741,8 @@ final class HubScreen extends Screen {
                     .forEach(Settings.data::remove);
             Settings.save();
         });
-        button(g, mx, my, left + 56, top + 190, 100, 15, "Done", true, () -> open(Page.THEMES));
+        button(g, mx, my, left + 12, top + 190, 130, 15, "Sky: " + skyName(), SkyFx.on(), this::nextSky);
+        button(g, mx, my, left + 148, top + 190, 50, 15, "Done", true, () -> open(Page.THEMES));
     }
 
     // ---------------------------------------------------------------- bottom row and controls

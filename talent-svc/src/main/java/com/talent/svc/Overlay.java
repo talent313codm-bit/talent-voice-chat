@@ -93,7 +93,7 @@ final class Overlay {
             int w = mc.font.width(name) + 14;
             float fade = Math.max(0.05f, Math.min(1, fades.getOrDefault(name, 1f)));
             int slide = Math.round((1 - fade) * -12);
-            int color = Draw.alpha(color(), fade);
+            int color = Draw.alpha(Draw.mix(Theme.current().palette().accent(), 0xFFFFFFFF, 0.45f), fade);
             Draw.box(g, slide, y, w, 13, 6, Draw.alpha(0, 0.56f * fade));
             Draw.box(g, slide + 3, y + 3, 2, 7, 1, color);
             g.drawString(mc.font, name, slide + 9, y + 3, color, true);
