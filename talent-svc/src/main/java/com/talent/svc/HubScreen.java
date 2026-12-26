@@ -1,7 +1,9 @@
 package com.talent.svc;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -33,9 +35,9 @@ import net.minecraft.network.chat.Component;
 
 /** The new voice chat menu. */
 final class HubScreen extends Screen {
-    private record Spot(int x, int y, int w, int h, Runnable click, DoubleConsumer drag) {}
+    private record Spot(int x, int y, int w, int h, Runnable click, DoubleConsumer drag, String name) {}
 
-    private enum Page { PLAYERS, GROUPS, CREATE, PASSWORD, OVERLAY, COLOR, PRESETS, THEMES, EDITOR, SETTINGS }
+    private enum Page { PLAYERS, GROUPS, CREATE, PASSWORD, OVERLAY, COLOR, PRESETS, THEMES, EDITOR, SETTINGS, TRAIL }
 
     private static final String[] TABS = {"Players", "Groups", "Overlay", "Presets", "Themes"};
     private static final Page[] TAB_PAGES = {Page.PLAYERS, Page.GROUPS, Page.OVERLAY, Page.PRESETS, Page.THEMES};
@@ -58,6 +60,8 @@ final class HubScreen extends Screen {
     private int clickY;
     private int themePage = -1;
     private Theme.Palette shown;
+    private final Deque<Trail.Point> preview = new ArrayDeque<>();
+    private String mixing = "overlay.custom";
     private EditBox search;
     private EditBox groupName;
     private EditBox password;
@@ -143,7 +147,7 @@ final class HubScreen extends Screen {
         int current = 0;
         for (int i = 0; i < TABS.length; i++) {
             Page target = TAB_PAGES[i];
-            boolean on = page == target || page == Page.EDITOR && i == 4 || page == Page.COLOR && i == 2
+            boolean on = page == target || page == Page.EDITOR && i == 4 || (page == Page.COLOR || page == Page.TRAIL) && i == 2
                     || (page == Page.CREATE || page == Page.PASSWORD) && i == 1;
             if (on) current = i;
             button(g, mouseX, mouseY, left + 10 + i * 65, top + 22, 60, 18, TABS[i], on && !look.liquid(),
@@ -184,11 +188,13 @@ final class HubScreen extends Screen {
             case THEMES -> themes(g, mouseX, mouseY, theme);
             case EDITOR -> editor(g, mouseX, mouseY);
             case SETTINGS -> settings(g, mouseX, mouseY);
+            case TRAIL -> trail(g, mouseX, mouseY);
         }
         super.render(g, mouseX, mouseY, delta);
         g.pose().popMatrix();
         g.disableScissor();
         bottomBar(g, mouseX, mouseY);
+        hoverName(g, mouseX, mouseY);
         g.pose().popMatrix();
     }
 
@@ -214,7 +220,7 @@ final class HubScreen extends Screen {
 
     private void button(GuiGraphics g, int mx, int my, int x, int y, int w, int h, String label, boolean on, Runnable action) {
         boolean hover = over(mx, my, x, y, w, h);
-        spots.add(new Spot(x, y, w, h, action, null));
+        spots.add(new Spot(x, y, w, h, action, null, label));
         if (!look.liquid()) {
             block(g, x, y, w, h, 6, on ? look.accent() : hover ? look.hover() : look.button());
             g.drawCenteredString(font, label, x + w / 2, y + (h - 8) / 2, look.text());
@@ -263,7 +269,7 @@ final class HubScreen extends Screen {
         block(g, x, y, w, 14, 7, look.button());
         if (v > 0.001f) Draw.box(g, x, y, Math.max(14, Math.round(w * v)), 14, 7, fill);
         g.drawCenteredString(font, label, x + w / 2, y + 3, look.text());
-        spots.add(new Spot(x, y, w, 14, null, mx -> change.accept(Math.max(0, Math.min(1, (mx - x) / (double) w)))));
+        spots.add(new Spot(x, y, w, 14, null, mx -> change.accept(Math.max(0, Math.min(1, (mx - x) / (double) w))), label));
     }
 
     private void note(GuiGraphics g, String text, int y) {
@@ -306,6 +312,7 @@ final class HubScreen extends Screen {
             int y = top + 68 + row * 26;
             boolean talking = client != null && client.getTalkCache().isTalking(id);
             block(g, left + 10, y - 2, W - 20, 24, 8, 0x40000000);
+            info(left + 10, y - 2, W - 20, 24, "Player: " + player.getName());
             button(g, mx, my, left + 13, y, 20, 20, "*", favorite(id), () -> Settings.set("fav." + id, !favorite(id)));
             g.drawString(font, font.plainSubstrByWidth(player.getName(), 90), left + 40, y + 6,
                     talking ? 0xFF3DDC5C : look.text(), true);
@@ -346,6 +353,7 @@ final class HubScreen extends Screen {
                 int x = left + 16 + i % 2 * 158;
                 int y = top + 66 + i / 2 * 24;
                 block(g, x, y, 150, 20, 8, 0x50000000);
+                info(x, y, 150, 20, "Member: " + names.get(i + scroll));
                 g.drawString(font, font.plainSubstrByWidth(names.get(i + scroll), 138), x + 7, y + 6, look.text(), true);
             }
             button(g, mx, my, left + 110, top + 176, 120, 20, "Leave group", false,
@@ -361,6 +369,7 @@ final class HubScreen extends Screen {
             ClientGroup group = list.get(row + scroll);
             int y = top + 50 + row * 30;
             block(g, left + 10, y, W - 20, 26, 8, 0x50000000);
+            info(left + 10, y, W - 20, 26, "Group: " + group.getName());
             String name = group.getName() + (group.hasPassword() ? " (locked)" : "");
             g.drawString(font, font.plainSubstrByWidth(name, 200), left + 18, y + 4, look.text(), true);
             g.drawString(font, font.plainSubstrByWidth(String.join(", ", members(group.getId())), 225),
@@ -430,12 +439,103 @@ final class HubScreen extends Screen {
             int y = top + 114 + i / 10 * 30;
             if (Overlay.index() == i) Draw.box(g, x - 2, y - 2, 28, 28, 14, 0xFFFFFFFF);
             Draw.box(g, x, y, 24, 24, 12, Overlay.colorOf(i));
-            spots.add(new Spot(x, y, 24, 24, () -> Settings.set("overlay.color", index), null));
+            spots.add(new Spot(x, y, 24, 24, () -> Settings.set("overlay.color", index), null, Overlay.COLOR_NAMES[i]));
         }
-        button(g, mx, my, left + 95, top + 180, 150, 18, "Mix your own color", false, () -> {
+        button(g, mx, my, left + 12, top + 180, 156, 18, "Mix your own color", false, () -> {
             Settings.set("overlay.color", Overlay.CUSTOM);
+            mixing = "overlay.custom";
             open(Page.COLOR);
         });
+        button(g, mx, my, left + 172, top + 180, 156, 18, "Crosshair trail...", Trail.on(), () -> open(Page.TRAIL));
+    }
+
+    private void onOff(GuiGraphics g, int mx, int my, int x, int y, String name, String key, boolean now) {
+        button(g, mx, my, x, y, 156, 17, name + ": " + (now ? "ON" : "OFF"), now, () -> Settings.set(key, !now));
+    }
+
+    private void trailSlider(GuiGraphics g, int y, String name, String key, double value, double min, double max,
+            String shownValue) {
+        slider(g, left + 12, top + y, 190, (value - min) / (max - min), name + " " + shownValue, look.accent(),
+                v -> Settings.data.setProperty(key, String.valueOf(Math.round((min + v * (max - min)) * 20) / 20.0)));
+    }
+
+    private void trail(GuiGraphics g, int mx, int my) {
+        onOff(g, mx, my, left + 12, top + 44, "Crosshair trail", "trail.on", Trail.on());
+        button(g, mx, my, left + 172, top + 44, 156, 17, "Style: " + Trail.STYLES[Trail.style()], false,
+                () -> Settings.set("trail.style", (Trail.style() + 1) % Trail.STYLES.length));
+        button(g, mx, my, left + 12, top + 64, 156, 17, "Color: " + Overlay.COLOR_NAMES[Trail.colorIndex()], false,
+                () -> Settings.set("trail.color", (Trail.colorIndex() + 1) % Overlay.COLOR_NAMES.length));
+        button(g, mx, my, left + 172, top + 64, 156, 17, "Mix trail color", false, () -> {
+            Settings.set("trail.color", Overlay.CUSTOM);
+            mixing = "trail.custom";
+            open(Page.COLOR);
+        });
+        onOff(g, mx, my, left + 12, top + 84, "Glow", "trail.glow", Settings.flag("trail.glow", true));
+        onOff(g, mx, my, left + 172, top + 84, "Shrink", "trail.shrink", Settings.flag("trail.shrink", true));
+        trailSlider(g, 106, "Size", "trail.size", Trail.size(), 1, 10, String.valueOf(Trail.size()));
+        trailSlider(g, 123, "Length", "trail.length", Trail.length(), 0.1, 1.5, Trail.length() + "s");
+        trailSlider(g, 140, "Strength", "trail.opacity", Trail.opacity(), 0.1, 1, Math.round(Trail.opacity() * 100) + "%");
+        trailSlider(g, 157, "Spacing", "trail.gap", Trail.gap(), 1, 14, String.valueOf(Trail.gap()));
+        onOff(g, mx, my, left + 12, top + 176, "Fade out", "trail.fade", Settings.flag("trail.fade", true));
+        button(g, mx, my, left + 172, top + 176, 156, 17, "Back", true, () -> open(Page.OVERLAY));
+
+        // preview: follows your mouse inside the box, draws a figure eight otherwise
+        int x = left + 208;
+        int y = top + 106;
+        block(g, x, y, 120, 65, 8, 0x60000000);
+        info(x, y, 120, 65, "Preview: move your mouse in here");
+        long now = System.nanoTime();
+        double t = (now % 6_283_000_000L) / 1e9 * 3;
+        boolean inside = over(mx, my, x + 6, y + 6, 108, 53);
+        float px = inside ? mx : (float) (x + 60 + Math.sin(t) * 45);
+        float py = inside ? my : (float) (y + 32 + Math.sin(t * 2) * 20);
+        preview.addFirst(new Trail.Point(px, py, now));
+        Trail.trim(preview, now);
+        Trail.paint(g, new ArrayList<>(preview), now);
+        g.fill((int) px - 3, (int) py, (int) px + 4, (int) py + 1, 0xFFFFFFFF);
+        g.fill((int) px, (int) py - 3, (int) px + 1, (int) py + 4, 0xFFFFFFFF);
+    }
+
+    // ---------------------------------------------------------------- hover names
+
+    private void info(int x, int y, int w, int h, String name) {
+        spots.add(new Spot(x, y, w, h, null, null, name));
+    }
+
+    private static String explain(String name) {
+        String key = name.contains(":") ? name.substring(0, name.indexOf(':')).trim() : name.trim();
+        return switch (key) {
+            case "Top" -> "Top: color at the top of the menu";
+            case "Bottom" -> "Bottom: color at the bottom of the menu";
+            case "Buttons" -> "Buttons: color of the boxes";
+            case "Highlight" -> "Highlight: color of picked boxes and sliders";
+            case "Text" -> "Text: color of writing on boxes";
+            case "Title" -> "Title: color of headings";
+            case "Block outline" -> "Block outline: edges of the menu and boxes";
+            case "Mute", "Unmute" -> "Turn your microphone on or off";
+            case "Deafen", "Undeafen" -> "Turn all voice chat sound on or off";
+            case "Original" -> "Open the normal Simple Voice Chat menu";
+            case "*" -> "Favorite: keeps this player at the top";
+            default -> name;
+        };
+    }
+
+    /** Lights up the block under the mouse and says what it is. */
+    private void hoverName(GuiGraphics g, int mx, int my) {
+        for (int i = spots.size() - 1; i >= 0; i--) {
+            Spot s = spots.get(i);
+            if (!over(mx, my, s.x(), s.y(), s.w(), s.h())) continue;
+            int round = look.liquid() ? Math.min(s.w(), s.h()) / 2 : 7;
+            Draw.ring(g, s.x() - 2, s.y() - 2, s.w() + 4, s.h() + 4, round + 2, 1.5f, 0xFFFFFFFF);
+            String text = explain(s.name());
+            int w = font.width(text) + 12;
+            int x = Math.max(2, Math.min(width - w - 2, mx + 10));
+            int y = my + 26 > height ? my - 20 : my + 12;
+            g.nextStratum();
+            Draw.box(g, x, y, w, 16, 6, 0xF0101014);
+            g.drawString(font, text, x + 6, y + 4, 0xFFFFFFFF, false);
+            return;
+        }
     }
 
     private void rgb(GuiGraphics g, int x, int y, int w, int color, String key) {
@@ -451,10 +551,13 @@ final class HubScreen extends Screen {
     }
 
     private void customColor(GuiGraphics g, int mx, int my) {
-        note(g, "Your talking list color", 52);
-        Draw.box(g, left + 140, top + 68, 60, 30, 10, 0xFF000000 | Overlay.custom());
-        rgb(g, left + 70, top + 108, 200, Overlay.custom(), "overlay.custom");
-        button(g, mx, my, left + 120, top + 178, 100, 20, "Done", true, () -> open(Page.OVERLAY));
+        boolean forTrail = mixing.startsWith("trail");
+        int color = forTrail ? Trail.custom() : Overlay.custom();
+        note(g, forTrail ? "Your crosshair trail color" : "Your talking list color", 52);
+        Draw.box(g, left + 140, top + 68, 60, 30, 10, 0xFF000000 | color);
+        rgb(g, left + 70, top + 108, 200, color, mixing);
+        button(g, mx, my, left + 120, top + 178, 100, 20, "Done", true,
+                () -> open(forTrail ? Page.TRAIL : Page.OVERLAY));
     }
 
     // ---------------------------------------------------------------- presets
@@ -464,6 +567,7 @@ final class HubScreen extends Screen {
             int index = i;
             int y = top + 54 + i * 30;
             block(g, left + 10, y - 3, W - 20, 26, 8, 0x40000000);
+            info(left + 10, y - 3, W - 20, 26, Presets.NAMES[i] + " preset");
             g.drawString(font, Presets.NAMES[i], left + 20, y + 6, look.text(), true);
             button(g, mx, my, left + 110, y, 104, 20, "Save current", false, () -> Presets.save(index));
             button(g, mx, my, left + 220, y, 104, 20, Presets.exists(i) ? "Use" : "Empty", false,
@@ -496,7 +600,7 @@ final class HubScreen extends Screen {
                 Settings.set("theme", theme.ordinal());
                 // Normal goes straight back to the original Simple Voice Chat menu
                 if (theme == Theme.NORMAL) TalentVoice.openOriginal();
-            }, null));
+            }, null, theme.label + " theme"));
         }
         button(g, mx, my, left + 70, top + 170, 40, 15, "<", false, () -> themePage--);
         note(g, "Page " + (themePage + 1) + " of " + pages, 174);
@@ -559,7 +663,7 @@ final class HubScreen extends Screen {
             int index = i;
             int x = left + 12 + i % 3 * 106;
             int y = top + 44 + i / 3 * 20;
-            button(g, mx, my, x, y, 102, 18, "  " + Theme.PARTS[i], part == i, () -> part = index);
+            button(g, mx, my, x, y, i == 6 ? 314 : 102, 18, "  " + Theme.PARTS[i], part == i, () -> part = index);
             Draw.box(g, x + 6, y + 5, 8, 8, 4, 0xFF000000 | Theme.custom(i));
         }
         int[] quick = {0xFFFFFF, 0x101014, 0xD83A3A, 0xF08C28, 0xF2D33C, 0x45B649, 0x14A89A, 0x2F8FE8,
@@ -568,7 +672,8 @@ final class HubScreen extends Screen {
             int color = quick[i];
             int x = left + 16 + i * 26;
             Draw.box(g, x, top + 107, 18, 18, 9, 0xFF000000 | color);
-            spots.add(new Spot(x, top + 107, 18, 18, () -> Settings.set("custom." + part, color), null));
+            spots.add(new Spot(x, top + 107, 18, 18, () -> Settings.set("custom." + part, color), null,
+                    "Paint " + Theme.PARTS[part] + " this color"));
         }
         rgb(g, left + 16, top + 130, 180, Theme.custom(part), "custom." + part);
         Theme.Effect[] effects = Theme.Effect.values();
@@ -620,7 +725,7 @@ final class HubScreen extends Screen {
         // newest first, so whatever is drawn on top wins
         for (int i = spots.size() - 1; i >= 0; i--) {
             Spot s = spots.get(i);
-            if (!over(mx, my, s.x(), s.y(), s.w(), s.h())) continue;
+            if (s.click() == null && s.drag() == null || !over(mx, my, s.x(), s.y(), s.w(), s.h())) continue;
             if (s.drag() != null) {
                 dragging = s.drag();
                 dragging.accept(event.x());

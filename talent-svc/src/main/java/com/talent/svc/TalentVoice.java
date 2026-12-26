@@ -44,5 +44,6 @@ public class TalentVoice implements ClientModInitializer {
 
         HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("talentsvc", "talking"),
                 (graphics, delta) -> Overlay.draw(graphics));
+        HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("talentsvc", "trail"), Trail::draw);
     }
 }

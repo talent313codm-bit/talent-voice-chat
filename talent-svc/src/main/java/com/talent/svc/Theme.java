@@ -60,8 +60,8 @@ enum Theme {
     }
 
     // the parts of "My Theme" you can colour
-    static final String[] PARTS = {"Top", "Bottom", "Buttons", "Highlight", "Text", "Title", "Menu outline", "Block outline"};
-    static final int[] DEFAULTS = {0x1B1B3A, 0x3A1B4E, 0x2E2E55, 0x7A5CFF, 0xFFFFFF, 0xFFD966, 0x7A5CFF, 0xB9A8FF};
+    static final String[] PARTS = {"Top", "Bottom", "Buttons", "Highlight", "Text", "Title", "Block outline"};
+    static final int[] DEFAULTS = {0x1B1B3A, 0x3A1B4E, 0x2E2E55, 0x7A5CFF, 0xFFFFFF, 0xFFD966, 0xB9A8FF};
 
     final String label;
     private final Palette palette;
@@ -87,7 +87,7 @@ enum Theme {
         return new Palette(alpha | custom(0), alpha | custom(1), 0xFF000000 | custom(2), 0xFF000000 | custom(3),
                 0xFF000000 | custom(4), 0xFF000000 | custom(5),
                 effects[Math.floorMod(Settings.whole("custom.effect", 1), effects.length)],
-                lineSize() == 0 ? 0 : 0xFF000000 | custom(6), lineSize() == 0 ? 0 : 0xFF000000 | custom(7),
+                lineSize() == 0 ? 0 : 0xFF000000 | custom(6), lineSize() == 0 ? 0 : 0xFF000000 | custom(6),
                 lineSize());
     }
 

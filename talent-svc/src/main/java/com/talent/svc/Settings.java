@@ -21,6 +21,9 @@ final class Settings {
         if (!Files.exists(file())) return;
         try (Reader in = Files.newBufferedReader(file())) {
             data.load(in);
+            // 2.4 merged the two outline colours into one
+            Object block = data.remove("custom.7");
+            if (block != null) data.setProperty("custom.6", block.toString());
         } catch (IOException | IllegalArgumentException e) {
             System.err.println("Could not load voice settings: " + e);
         }
