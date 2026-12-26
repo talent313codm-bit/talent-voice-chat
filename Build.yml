@@ -1,0 +1,26 @@
+name: build
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.2.1
+      - name: Download Simple Voice Chat
+        run: |
+          mkdir -p libs
+          url=$(curl -fsSG https://api.modrinth.com/v2/project/simple-voice-chat/version \
+            --data-urlencode 'loaders=["fabric"]' --data-urlencode 'game_versions=["1.21.11"]' \
+            | jq -r '.[0].files[] | select(.primary) | .url')
+          curl -fsSL "$url" -o libs/voicechat.jar
+      - run: gradle build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: talents-simple-voice-chat
+          path: build/libs/*.jar
