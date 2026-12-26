@@ -3,6 +3,9 @@ on: [push, workflow_dispatch]
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: talent-svc
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -23,4 +26,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: talents-simple-voice-chat
-          path: build/libs/*.jar
+          path: talent-svc/build/libs/*.jar
