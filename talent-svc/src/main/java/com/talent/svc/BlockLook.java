@@ -112,7 +112,7 @@ final class BlockLook {
     }
 
     private static void edge(Vec3 from, Vec3 to, int color, float strength, float width) {
-        if (Settings.flag("block.glow", true)) {
+        if (Settings.flag("block.glow", true) && !Settings.fast()) {
             Gizmos.line(from, to, Draw.alpha(color, 0.25f * strength), width * 3);
         }
         Gizmos.line(from, to, Draw.alpha(color, strength), width);

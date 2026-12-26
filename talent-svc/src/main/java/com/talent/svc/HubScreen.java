@@ -136,7 +136,7 @@ final class HubScreen extends Screen {
         int round = look.liquid() ? 16 : 10;
         Draw.ring(g, left - 3, top - 2, W + 6, H + 7, round + 3, 3, 0x40000000);
         Draw.box(g, left, top, W, H, round, look.top(), look.bottom());
-        Draw.effect(g, look.effect(), left, top, W, H);
+        if (!Settings.fast()) Draw.effect(g, look.effect(), left, top, W, H);
         if (look.menuLine() != 0) {
             int size = Math.max(1, look.lineSize());
             Draw.ring(g, left - size, top - size, W + size * 2, H + size * 2, round + size, size, look.menuLine());
@@ -563,6 +563,9 @@ final class HubScreen extends Screen {
             case "Deafen", "Undeafen" -> "Turn all voice chat sound on or off";
             case "Original" -> "Open the normal Simple Voice Chat menu";
             case "*" -> "Favorite: keeps this player at the top";
+            case "Customise" -> "Customise My Theme";
+            case "My settings" -> "Themed Settings: the settings page uses your theme";
+            case "Fast mode" -> "Fast mode: fewer effects for more FPS";
             default -> name;
         };
     }
@@ -653,13 +656,16 @@ final class HubScreen extends Screen {
         g.drawCenteredString(font, "Page " + (themePage + 1) + " of " + pages, left + 100, top + 174, look.title());
         button(g, mx, my, left + 158, top + 170, 30, 15, ">", false, () -> themePage++);
         button(g, mx, my, left + 196, top + 170, 132, 15, "Sky: " + skyName(), SkyFx.on(), this::nextSky);
-        button(g, mx, my, left + 12, top + 188, 156, 17, "Customise My Theme", false, () -> {
+        button(g, mx, my, left + 12, top + 188, 104, 17, "Customise", false, () -> {
             Settings.set("theme", Theme.CUSTOM.ordinal());
             open(Page.EDITOR);
         });
         boolean themed = Settings.flag("themedSettings", true);
-        button(g, mx, my, left + 172, top + 188, 156, 17, "Themed Settings: " + (themed ? "ON" : "OFF"), themed,
+        button(g, mx, my, left + 118, top + 188, 104, 17, "My settings: " + (themed ? "ON" : "OFF"), themed,
                 () -> Settings.set("themedSettings", !themed));
+        boolean fast = Settings.fast();
+        button(g, mx, my, left + 224, top + 188, 104, 17, "Fast mode: " + (fast ? "ON" : "OFF"), fast,
+                () -> Settings.set("fast", !fast));
     }
 
     // ---------------------------------------------------------------- settings in your theme

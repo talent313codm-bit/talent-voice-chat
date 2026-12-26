@@ -38,11 +38,18 @@ final class Settings {
     }
 
     static double number(String key, double fallback) {
+        String value = data.getProperty(key);
+        if (value == null) return fallback;
         try {
-            return Double.parseDouble(data.getProperty(key, ""));
+            return Double.parseDouble(value);
         } catch (NumberFormatException e) {
             return fallback;
         }
+    }
+
+    /** Fast mode: fewer moving things, for more FPS. */
+    static boolean fast() {
+        return flag("fast", false);
     }
 
     static int whole(String key, int fallback) {

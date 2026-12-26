@@ -104,14 +104,15 @@ public final class SkyFx {
         far = mc.options.getEffectiveRenderDistance() * 16 * 1.5 + 32;
         double time = (System.currentTimeMillis() % 3_600_000L) / 1000.0;
         Deco deco = sky().deco();
+        int skip = Settings.fast() ? 3 : 1; // draw a third as much in fast mode
         try (var collecting = mc.levelRenderer.collectPerFrameGizmos()) {
-            for (int i = 0; i < 260; i++) { // twinkling stars for every sky
+            for (int i = 0; i < 200; i += skip) { // twinkling stars for every sky
                 float glow = 0.3f + 0.6f * (float) Math.abs(Math.sin(time * (0.3 + rnd(i)) + i));
                 point(rnd(i + 1) * 6.283, 0.12 + rnd(i + 400) * 1.4, 0xFFFFFF, glow, 1.5f + rnd(i + 9) * 2);
             }
             switch (deco) {
                 case BAND -> {
-                    for (int i = 0; i < 700; i++) {
+                    for (int i = 0; i < 700; i += skip) {
                         double along = rnd(i + 700) * 3.1416;
                         double off = (rnd(i + 1500) - 0.5) * 0.35 * rnd(i + 3);
                         // an arch from one side of the sky to the other
@@ -121,7 +122,7 @@ public final class SkyFx {
                     }
                 }
                 case SPIRAL -> {
-                    for (int i = 0; i < 600; i++) {
+                    for (int i = 0; i < 600; i += skip) {
                         float reach = rnd(i + 30);
                         double angle = i % 3 * 2.094 + reach * 5 + time * 0.05 + rnd(i + 80) * 0.5;
                         point(1.0 + Math.cos(angle) * reach * 1.1, 0.9 + Math.sin(angle) * reach * 0.55,
@@ -131,7 +132,7 @@ public final class SkyFx {
                 case AURORA -> {
                     int[] colors = {0x2BFFA0, 0x32C8FF, 0x9B6BFF};
                     for (int band = 0; band < 3; band++) {
-                        for (int i = 0; i < 90; i++) {
+                        for (int i = 0; i < 90; i += skip) {
                             double around = i / 90.0 * 6.283;
                             double up = 0.35 + band * 0.16 + Math.sin(around * 3 + time * 0.5 + band * 2) * 0.09;
                             line(around, up, around, up + 0.14 + Math.sin(around * 7 - time) * 0.05,
@@ -141,7 +142,7 @@ public final class SkyFx {
                 }
                 case SUN -> {
                     for (int ring = 0; ring < 7; ring++) {
-                        for (int i = 0; i < 40; i++) {
+                        for (int i = 0; i < 40; i += skip) {
                             double angle = i / 40.0 * 6.283;
                             double size = 0.03 + ring * 0.025;
                             point(Math.PI + Math.cos(angle) * size, 0.22 + Math.sin(angle) * size,
@@ -162,7 +163,7 @@ public final class SkyFx {
                     }
                 }
                 case PETALS, BUBBLES -> {
-                    for (int i = 0; i < 130; i++) {
+                    for (int i = 0; i < 130; i += skip) {
                         double move = (rnd(i + 11) + time * (0.008 + rnd(i + 4) * 0.02)) % 1;
                         double up = deco == Deco.PETALS ? 1.2 - move * 1.15 : 0.05 + move * 1.15;
                         point(rnd(i + 21) * 6.283 + Math.sin(time * 0.6 + i) * 0.04, up,
@@ -171,7 +172,7 @@ public final class SkyFx {
                 }
                 case MOON -> {
                     for (int ring = 0; ring < 8; ring++) {
-                        for (int i = 0; i < 36; i++) {
+                        for (int i = 0; i < 36; i += skip) {
                             double angle = i / 36.0 * 6.283;
                             double size = 0.02 + ring * 0.018;
                             point(0.8 + Math.cos(angle) * size, 0.75 + Math.sin(angle) * size, 0xFF2A2A,
@@ -192,7 +193,7 @@ public final class SkyFx {
                     }
                 }
                 case RAIN -> {
-                    for (int i = 0; i < 90; i++) {
+                    for (int i = 0; i < 90; i += skip) {
                         double around = rnd(i) * 6.283;
                         double up = 1.2 - (rnd(i + 60) + time * (0.04 + rnd(i + 7) * 0.08)) % 1 * 1.15;
                         line(around, up, around, up + 0.09, 0x40FF70, 0.6f, 3);

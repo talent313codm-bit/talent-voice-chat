@@ -38,14 +38,20 @@ final class Draw {
         if (ph > 2 * r) {
             g.fillGradient(0, r, pw, ph - r, mix(top, bottom, (float) r / ph), mix(top, bottom, (float) (ph - r) / ph));
         }
-        for (int row = 0; row < r; row++) {
-            double dy = r - row - 0.5;
-            double inset = r - Math.sqrt(r * r - dy * dy);
-            int whole = (int) Math.ceil(inset);
-            float edge = (float) (whole - inset);
-            corner(g, row, whole, pw, edge, mix(top, bottom, (float) row / ph));
-            int low = ph - 1 - row;
-            corner(g, low, whole, pw, edge, mix(top, bottom, (float) low / ph));
+        for (int row = 0; row < r; ) {
+            float exact = (float) inset(r, row, ph);
+            int whole = (int) Math.ceil(exact);
+            int shade = Math.round((whole - exact) * 3); // a few levels of softness are plenty
+            int end = row + 1;
+            while (top == bottom && end < r) {
+                float other = (float) inset(r, end, ph);
+                if ((int) Math.ceil(other) != whole || Math.round((whole - other) * 3) != shade) break;
+                end++;
+            }
+            float edge = shade / 3f;
+            corner(g, row, end, whole, pw, edge, mix(top, bottom, (float) row / ph));
+            corner(g, ph - end, ph - row, whole, pw, edge, mix(top, bottom, (float) (ph - 1 - row) / ph));
+            row = end;
         }
         g.pose().popMatrix();
     }
@@ -76,7 +82,7 @@ final class Draw {
             double exact = inset(r, row, ph);
             int outer = (int) Math.ceil(exact);
             if (row < t || row >= ph - t) {
-                corner(g, row, outer, pw, (float) (outer - exact), color);
+                corner(g, row, row + 1, outer, pw, (float) (outer - exact), color);
                 continue;
             }
             int inner = t + (int) Math.ceil(inset(Math.max(0, r - t), row - t, ph - 2 * t));
@@ -87,12 +93,12 @@ final class Draw {
         g.pose().popMatrix();
     }
 
-    private static void corner(GuiGraphics g, int row, int inset, int width, float edge, int color) {
-        g.fill(inset, row, width - inset, row + 1, color);
+    private static void corner(GuiGraphics g, int from, int to, int inset, int width, float edge, int color) {
+        g.fill(inset, from, width - inset, to, color);
         if (inset > 0 && edge > 0) {
             int soft = alpha(color, (color >>> 24) / 255f * edge);
-            g.fill(inset - 1, row, inset, row + 1, soft);
-            g.fill(width - inset, row, width - inset + 1, row + 1, soft);
+            g.fill(inset - 1, from, inset, to, soft);
+            g.fill(width - inset, from, width - inset + 1, to, soft);
         }
     }
 
@@ -104,7 +110,24 @@ final class Draw {
 
     private static void dot(GuiGraphics g, float x, float y, float size, int color) {
         int d = Math.max(1, Math.round(size));
-        box(g, Math.round(x), Math.round(y), d, d, d / 2 + (d > 1 ? 1 : 0), color);
+        int px = Math.round(x);
+        int py = Math.round(y);
+        if (d <= 2) {
+            g.fill(px, py, px + d, py + d, color);
+            return;
+        }
+        g.fill(px + 1, py, px + d - 1, py + d, color);
+        g.fill(px, py + 1, px + 1, py + d - 1, color);
+        g.fill(px + d - 1, py + 1, px + d, py + d - 1, color);
+    }
+
+    // a soft blob drawn in 3 pixel strips: it is so faint that the steps don't show
+    private static void blob(GuiGraphics g, int cx, int cy, int r, int color) {
+        for (int y = -r; y < r; y += 3) {
+            double middle = y + 1.5;
+            int half = (int) Math.sqrt(Math.max(0, r * r - middle * middle));
+            g.fill(cx - half, cy + y, cx + half, cy + Math.min(r, y + 3), color);
+        }
     }
 
     static void effect(GuiGraphics g, Theme.Effect effect, int x, int y, int w, int h) {
@@ -189,15 +212,15 @@ final class Draw {
                     int size = 34 + i * 5;
                     float cx = x + w / 2f + (float) Math.sin(time * speed + i * 1.7) * (w / 2f - size - 8);
                     float cy = y + h / 2f + (float) Math.cos(time * speed * 1.3 + i * 2.3) * (h / 2f - size - 8);
-                    for (int layer = 0; layer < 4; layer++) {
-                        int r = size - layer * 8;
-                        box(g, Math.round(cx) - r, Math.round(cy) - r, r * 2, r * 2, r, alpha(colors[i], 0.055f));
+                    for (int layer = 0; layer < 3; layer++) {
+                        int r = size - layer * 10;
+                        blob(g, Math.round(cx), Math.round(cy), r, alpha(colors[i], 0.07f));
                     }
                 }
-                for (int px = 8; px < w - 8; px += 2) { // a wave rolling along the bottom
+                for (int px = 8; px < w - 8; px += 4) { // a wave rolling along the bottom
                     int height = 12 + (int) Math.round(Math.sin(px * 0.045 + time * 1.6) * 4
                             + Math.sin(px * 0.021 - time) * 3);
-                    g.fill(x + px, y + h - 4 - height, x + px + 2, y + h - 4, 0x202FD8FF);
+                    g.fill(x + px, y + h - 4 - height, x + px + 4, y + h - 4, 0x202FD8FF);
                 }
             }
             case AURORA -> {

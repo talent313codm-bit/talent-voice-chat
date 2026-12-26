@@ -88,11 +88,11 @@ final class Trail {
         double travelled = 0;
         double next = spacing;
         int placed = 0;
-        for (int i = 1; i < points.size() && placed < 240; i++) {
+        for (int i = 1; i < points.size() && placed < (Settings.fast() ? 60 : 130); i++) {
             Point a = points.get(i - 1);
             Point b = points.get(i);
             double step = Math.hypot(b.x() - a.x(), b.y() - a.y());
-            while (step > 0 && next <= travelled + step && placed < 240) {
+            while (step > 0 && next <= travelled + step && placed < (Settings.fast() ? 60 : 130)) {
                 double t = (next - travelled) / step;
                 double age = (now - (a.time() + (b.time() - a.time()) * t)) / (length() * 1e9);
                 shape(g, (float) (a.x() + (b.x() - a.x()) * t), (float) (a.y() + (b.y() - a.y()) * t),
@@ -101,6 +101,15 @@ final class Trail {
             }
             travelled += step;
         }
+    }
+
+    // an almost-circle, 8 wide, from five rectangles
+    private static void round(GuiGraphics g, int color) {
+        g.fill(-3, -3, 3, 3, color);
+        g.fill(-4, -2, -3, 2, color);
+        g.fill(3, -2, 4, 2, color);
+        g.fill(-2, -4, 2, -3, color);
+        g.fill(-2, 3, 2, 4, color);
     }
 
     private static void shape(GuiGraphics g, float x, float y, float life, int number) {
@@ -114,7 +123,12 @@ final class Trail {
         g.pose().pushMatrix();
         g.pose().translate(x, y);
         g.pose().scale(size / 8, size / 8); // every shape is drawn 8 wide, then scaled
-        if (Settings.flag("trail.glow", true)) Draw.box(g, -8, -8, 16, 16, 8, Draw.alpha(base, alpha * 0.18f));
+        if (Settings.flag("trail.glow", true) && !Settings.fast()) {
+            g.pose().pushMatrix();
+            g.pose().scale(2, 2);
+            round(g, Draw.alpha(base, alpha * 0.18f));
+            g.pose().popMatrix();
+        }
         int color = Draw.alpha(base, alpha);
         switch (style()) {
             case 2 -> g.fill(-4, -4, 4, 4, color);
@@ -130,8 +144,13 @@ final class Trail {
                 g.fill(-3, 1, 3, 3, color);
                 g.fill(-1, 3, 1, 5, color);
             }
-            case 5 -> Draw.ring(g, -5, -5, 10, 10, 5, 1.5f, color);
-            default -> Draw.box(g, -4, -4, 8, 8, 4, color);
+            case 5 -> {
+                g.fill(-3, -5, 3, -3, color);
+                g.fill(-3, 3, 3, 5, color);
+                g.fill(-5, -3, -3, 3, color);
+                g.fill(3, -3, 5, 3, color);
+            }
+            default -> round(g, color);
         }
         g.pose().popMatrix();
     }
