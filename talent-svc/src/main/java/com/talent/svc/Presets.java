@@ -29,8 +29,8 @@ final class Presets {
         String key = "preset." + i + ".";
         VoicechatClient.CLIENT_CONFIG.voiceChatVolume.set(Settings.number(key + "volume", 1.0)).save();
         VoicechatClient.CLIENT_CONFIG.hideIcons.set(Settings.flag(key + "hide", false)).save();
-        if (!state.isForceMuted()) state.setMuted(Settings.flag(key + "muted", false));
-        if (state.canEnable() && !state.isForceDisabled()) state.setDisabled(Settings.flag(key + "deaf", false));
+       state.setMuted(Settings.flag(key + "muted", false));
+        if if (state.canEnable()) state.setDisabled(Settings.flag(key + "deaf", false));
         Settings.set("overlay.on", Settings.flag(key + "overlay", true));
     }
 }
