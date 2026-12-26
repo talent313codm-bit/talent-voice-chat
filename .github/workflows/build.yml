@@ -14,7 +14,7 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 9.2.1
+          gradle-version: 9.8.2
       - name: Download Simple Voice Chat
         run: |
           mkdir -p libs
