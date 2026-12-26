@@ -20,6 +20,8 @@ import de.maxhenkel.voicechat.voice.client.ClientManager;
 import de.maxhenkel.voicechat.voice.client.ClientPlayerStateManager;
 import de.maxhenkel.voicechat.voice.client.ClientVoicechat;
 import de.maxhenkel.voicechat.voice.client.KeyEvents;
+import de.maxhenkel.voicechat.voice.client.MicrophoneActivationType;
+import de.maxhenkel.voicechat.voice.client.speaker.AudioType;
 import de.maxhenkel.voicechat.voice.common.ClientGroup;
 import de.maxhenkel.voicechat.voice.common.PlayerState;
 import net.minecraft.client.gui.GuiGraphics;
@@ -33,7 +35,7 @@ import net.minecraft.network.chat.Component;
 final class HubScreen extends Screen {
     private record Spot(int x, int y, int w, int h, Runnable click, DoubleConsumer drag) {}
 
-    private enum Page { PLAYERS, GROUPS, CREATE, PASSWORD, OVERLAY, COLOR, PRESETS, THEMES, EDITOR }
+    private enum Page { PLAYERS, GROUPS, CREATE, PASSWORD, OVERLAY, COLOR, PRESETS, THEMES, EDITOR, SETTINGS }
 
     private static final String[] TABS = {"Players", "Groups", "Overlay", "Presets", "Themes"};
     private static final Page[] TAB_PAGES = {Page.PLAYERS, Page.GROUPS, Page.OVERLAY, Page.PRESETS, Page.THEMES};
@@ -46,6 +48,16 @@ final class HubScreen extends Screen {
     private final Map<String, Float> anim = new HashMap<>();
     private long lastFrame = System.nanoTime();
     private float step;
+    private float seconds;
+    private float tabX = Float.NaN;
+    private float tabSpeed;
+    private long clickTime;
+    private long pageTime;
+    private int pageDirection;
+    private int clickX;
+    private int clickY;
+    private int themePage = -1;
+    private Theme.Palette shown;
     private EditBox search;
     private EditBox groupName;
     private EditBox password;
@@ -89,6 +101,10 @@ final class HubScreen extends Screen {
     }
 
     private void open(Page next) {
+        if (next != page) {
+            pageDirection = next.ordinal() > page.ordinal() ? 1 : -1;
+            pageTime = System.nanoTime();
+        }
         page = next;
         scroll = 0;
         setFocused(null);
@@ -103,11 +119,12 @@ final class HubScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
         Theme theme = Theme.current();
-        look = theme.palette();
         spots.clear();
         long now = System.nanoTime();
-        step = 1 - (float) Math.exp(-Math.min(0.1, (now - lastFrame) / 1e9) * 14);
+        seconds = (float) Math.min(0.05, (now - lastFrame) / 1e9);
+        step = 1 - (float) Math.exp(-seconds * 11);
         lastFrame = now;
+        look = fadeTo(theme.palette());
         // the liquid look slides up into place when it opens
         float opened = look.liquid() ? ease("open", 1, 0) : 1;
         g.pose().pushMatrix();
@@ -132,14 +149,30 @@ final class HubScreen extends Screen {
             button(g, mouseX, mouseY, left + 10 + i * 65, top + 22, 60, 18, TABS[i], on && !look.liquid(),
                     () -> open(target));
         }
-        if (look.liquid()) { // one highlight that flows from tab to tab
-            pill = ease("tab", left + 10 + current * 65, left + 10 + current * 65);
-            float stretch = Math.min(24, Math.abs(left + 10 + current * 65 - pill) * 0.4f);
-            int x = Math.round(pill - stretch / 2);
-            Draw.box(g, x, top + 22, Math.round(60 + stretch), 18, 9, look.accent());
+        if (look.liquid()) { // one springy highlight that flows from tab to tab
+            float target = left + 10 + current * 65;
+            if (Float.isNaN(tabX)) tabX = target;
+            for (int i = 0; i < 4; i++) { // small steps keep the spring steady
+                tabSpeed += ((target - tabX) * 190 - tabSpeed * 23) * seconds / 4;
+                tabX += tabSpeed * seconds / 4;
+            }
+            float stretch = Math.min(26, Math.abs(tabSpeed) * 0.05f);
+            g.pose().pushMatrix();
+            g.pose().translate(tabX - stretch / 2, top + 22);
+            Draw.box(g, 0, 0, Math.round(60 + stretch), 18, 9, look.accent());
+            g.pose().popMatrix();
             g.drawCenteredString(font, TABS[current], left + 40 + current * 65, top + 27, look.text());
         }
 
+        // pages glide in from the side on the liquid look
+        float slide = 0;
+        if (look.liquid()) {
+            float progress = Math.min(1, (now - pageTime) / 380_000_000f);
+            slide = (float) Math.pow(1 - progress, 3) * 60 * pageDirection;
+        }
+        g.enableScissor(left + 2, top + 41, left + W - 2, top + H - 30);
+        g.pose().pushMatrix();
+        g.pose().translate(slide, 0);
         switch (page) {
             case PLAYERS -> players(g, mouseX, mouseY);
             case GROUPS -> groups(g, mouseX, mouseY);
@@ -150,9 +183,12 @@ final class HubScreen extends Screen {
             case PRESETS -> presets(g, mouseX, mouseY);
             case THEMES -> themes(g, mouseX, mouseY, theme);
             case EDITOR -> editor(g, mouseX, mouseY);
+            case SETTINGS -> settings(g, mouseX, mouseY);
         }
-        bottomBar(g, mouseX, mouseY);
         super.render(g, mouseX, mouseY, delta);
+        g.pose().popMatrix();
+        g.disableScissor();
+        bottomBar(g, mouseX, mouseY);
         g.pose().popMatrix();
     }
 
@@ -178,20 +214,47 @@ final class HubScreen extends Screen {
 
     private void button(GuiGraphics g, int mx, int my, int x, int y, int w, int h, String label, boolean on, Runnable action) {
         boolean hover = over(mx, my, x, y, w, h);
-        int color = on ? look.accent() : hover ? look.hover() : look.button();
-        if (look.liquid()) {
-            String key = page + ":" + x + "," + y;
-            float glow = ease(key, hover ? 1 : 0, 0);
-            float filled = ease(key + "on", on ? 1 : 0, on ? 1 : 0);
-            color = Draw.mix(Draw.mix(look.button(), look.hover(), glow), look.accent(), filled);
-            int grow = glow > 0.5f ? 1 : 0;
-            block(g, x - grow, y - grow, w + grow * 2, h + grow * 2, 6, color);
-            Draw.box(g, x + 6, y + 2, w - 12, h / 3, h / 6, 0x22FFFFFF); // shine
-        } else {
-            block(g, x, y, w, h, 6, color);
+        spots.add(new Spot(x, y, w, h, action, null));
+        if (!look.liquid()) {
+            block(g, x, y, w, h, 6, on ? look.accent() : hover ? look.hover() : look.button());
+            g.drawCenteredString(font, label, x + w / 2, y + (h - 8) / 2, look.text());
+            return;
+        }
+        String key = page + ":" + x + "," + y;
+        float glow = ease(key, hover ? 1 : 0, 0);
+        float filled = ease(key + "on", on ? 1 : 0, on ? 1 : 0);
+        float age = (System.nanoTime() - clickTime) / 1e9f;
+        boolean clicked = over(clickX, clickY, x, y, w, h);
+        float squish = clicked && age < 0.3f ? (float) Math.sin(Math.PI * age / 0.3f) * 0.07f : 0;
+        float size = (1 + glow * 0.035f) * (1 - squish);
+        g.pose().pushMatrix();
+        g.pose().translate(x + w / 2f, y + h / 2f);
+        g.pose().scale(size, size);
+        g.pose().translate(-x - w / 2f, -y - h / 2f);
+        block(g, x, y, w, h, 6, Draw.mix(Draw.mix(look.button(), look.hover(), glow), look.accent(), filled));
+        Draw.box(g, x + 6, y + 2, w - 12, h / 3, h / 6, 0x22FFFFFF); // shine
+        if (clicked && age < 0.55f) { // ripple spreading from where you clicked
+            float progress = age / 0.55f;
+            int r = 4 + Math.round((1 - (1 - progress) * (1 - progress)) * w * 0.8f);
+            g.enableScissor(x + 3, y + 1, x + w - 3, y + h - 1);
+            Draw.box(g, clickX - r, clickY - r, r * 2, r * 2, r, Draw.alpha(0xFFFFFF, 0.35f * (1 - progress)));
+            g.disableScissor();
         }
         g.drawCenteredString(font, label, x + w / 2, y + (h - 8) / 2, look.text());
-        spots.add(new Spot(x, y, w, h, action, null));
+        g.pose().popMatrix();
+    }
+
+    private Theme.Palette fadeTo(Theme.Palette to) {
+        if (shown == null || !to.liquid() && !shown.liquid()) {
+            shown = to;
+        } else {
+            shown = new Theme.Palette(Draw.mix(shown.top(), to.top(), step), Draw.mix(shown.bottom(), to.bottom(), step),
+                    Draw.mix(shown.button(), to.button(), step), Draw.mix(shown.accent(), to.accent(), step),
+                    Draw.mix(shown.text(), to.text(), step), Draw.mix(shown.title(), to.title(), step), to.effect(),
+                    Draw.mix(shown.menuLine(), to.menuLine(), step), Draw.mix(shown.blockLine(), to.blockLine(), step),
+                    to.lineSize());
+        }
+        return shown;
     }
 
     private void slider(GuiGraphics g, int x, int y, int w, double value, String label, int fill, DoubleConsumer change) {
@@ -416,26 +479,79 @@ final class HubScreen extends Screen {
 
     private void themes(GuiGraphics g, int mx, int my, Theme current) {
         Theme[] all = Theme.values();
-        for (int i = 0; i < all.length; i++) {
+        int pages = (all.length + 14) / 15;
+        if (themePage < 0) themePage = current.ordinal() / 15;
+        themePage = Math.floorMod(themePage, pages);
+        for (int i = themePage * 15; i < all.length && i < themePage * 15 + 15; i++) {
             Theme theme = all[i];
             Theme.Palette p = theme.palette();
             int x = left + 12 + i % 3 * 106;
-            int y = top + 48 + i / 3 * 27;
+            int y = top + 45 + i % 15 / 3 * 25;
             boolean on = theme == current;
-            if (on || over(mx, my, x, y, 102, 23)) Draw.box(g, x - 2, y - 2, 106, 27, 10, on ? 0xFFFFFFFF : 0x80FFFFFF);
-            Draw.box(g, x, y, 102, 23, 8, p.top() | 0xFF000000, p.bottom() | 0xFF000000);
-            Draw.box(g, x + 6, y + 8, 7, 7, 3, p.accent());
-            g.drawString(font, theme.label, x + 18, y + 8, p.title(), false);
-            spots.add(new Spot(x, y, 102, 23, () -> {
+            if (on || over(mx, my, x, y, 102, 21)) Draw.box(g, x - 2, y - 2, 106, 25, 10, on ? 0xFFFFFFFF : 0x80FFFFFF);
+            Draw.box(g, x, y, 102, 21, 8, p.top() | 0xFF000000, p.bottom() | 0xFF000000);
+            Draw.box(g, x + 6, y + 7, 7, 7, 3, p.accent());
+            g.drawString(font, theme.label, x + 18, y + 7, p.title(), false);
+            spots.add(new Spot(x, y, 102, 21, () -> {
                 Settings.set("theme", theme.ordinal());
                 // Normal goes straight back to the original Simple Voice Chat menu
                 if (theme == Theme.NORMAL) TalentVoice.openOriginal();
             }, null));
         }
-        button(g, mx, my, left + 95, top + 184, 150, 18, "Customise My Theme", false, () -> {
+        button(g, mx, my, left + 70, top + 170, 40, 15, "<", false, () -> themePage--);
+        note(g, "Page " + (themePage + 1) + " of " + pages, 174);
+        button(g, mx, my, left + 230, top + 170, 40, 15, ">", false, () -> themePage++);
+        button(g, mx, my, left + 12, top + 188, 156, 17, "Customise My Theme", false, () -> {
             Settings.set("theme", Theme.CUSTOM.ordinal());
             open(Page.EDITOR);
         });
+        boolean themed = Settings.flag("themedSettings", true);
+        button(g, mx, my, left + 172, top + 188, 156, 17, "Themed Settings: " + (themed ? "ON" : "OFF"), themed,
+                () -> Settings.set("themedSettings", !themed));
+    }
+
+    // ---------------------------------------------------------------- settings in your theme
+
+    private void toggle(GuiGraphics g, int mx, int my, int slot, String name, boolean on, Runnable flip) {
+        button(g, mx, my, left + 12 + slot % 2 * 160, top + 44 + slot / 2 * 20, 156, 17,
+                name + ": " + (on ? "ON" : "OFF"), on, flip);
+    }
+
+    private void settings(GuiGraphics g, int mx, int my) {
+        var config = VoicechatClient.CLIENT_CONFIG;
+        boolean voice = config.microphoneActivationType.get() == MicrophoneActivationType.VOICE;
+        button(g, mx, my, left + 12, top + 44, 156, 17, "Mic: " + (voice ? "Voice" : "Push to talk"), false,
+                () -> config.microphoneActivationType
+                        .set(voice ? MicrophoneActivationType.PTT : MicrophoneActivationType.VOICE).save());
+        AudioType[] types = AudioType.values();
+        AudioType audio = config.audioType.get();
+        button(g, mx, my, left + 172, top + 44, 156, 17, "3D audio: " + audio.name().toLowerCase(Locale.ROOT), false,
+                () -> config.audioType.set(types[(audio.ordinal() + 1) % types.length]).save());
+        toggle(g, mx, my, 2, "Noise removal", config.denoiser.get(),
+                () -> config.denoiser.set(!config.denoiser.get()).save());
+        toggle(g, mx, my, 3, "Auto mic gain", config.agc.get(), () -> config.agc.set(!config.agc.get()).save());
+        toggle(g, mx, my, 4, "Hide icons", config.hideIcons.get(),
+                () -> config.hideIcons.set(!config.hideIcons.get()).save());
+        toggle(g, mx, my, 5, "Screen icons", config.showHudIcons.get(),
+                () -> config.showHudIcons.set(!config.showHudIcons.get()).save());
+        toggle(g, mx, my, 6, "Name tag icons", config.showNametagIcons.get(),
+                () -> config.showNametagIcons.set(!config.showNametagIcons.get()).save());
+        toggle(g, mx, my, 7, "Group list", config.showGroupHud.get(),
+                () -> config.showGroupHud.set(!config.showGroupHud.get()).save());
+        toggle(g, mx, my, 8, "Mute on join", config.muteOnJoin.get(),
+                () -> config.muteOnJoin.set(!config.muteOnJoin.get()).save());
+        button(g, mx, my, left + 172, top + 124, 156, 17, "Mic and speaker...", false,
+                () -> minecraft.setScreen(new VoiceChatSettingsScreen()));
+
+        double all = config.voiceChatVolume.get();
+        slider(g, left + 12, top + 148, 316, all / 3.0, "Voice volume " + Math.round(all * 100) + "%", look.accent(),
+                v -> config.voiceChatVolume.set(Math.round(v * 60) / 20.0));
+        double gain = config.microphoneGain.get();
+        slider(g, left + 12, top + 167, 316, (gain + 40) / 64.0, "Mic boost " + Math.round(gain) + " dB", look.accent(),
+                v -> config.microphoneGain.set((double) Math.round(v * 64 - 40)));
+        double level = config.voiceActivationThreshold.get();
+        slider(g, left + 12, top + 186, 316, (level + 127) / 127.0, "Voice mode sensitivity " + Math.round(level) + " dB",
+                look.accent(), v -> config.voiceActivationThreshold.set((double) Math.round(v * 127 - 127)));
     }
 
     private void editor(GuiGraphics g, int mx, int my) {
@@ -485,8 +601,10 @@ final class HubScreen extends Screen {
         button(g, mx, my, left + 91, y, 77, 20, state.isDisabled() ? "Undeafen" : "Deafen", state.isDisabled(), () -> {
             if (state.canEnable()) state.setDisabled(!state.isDisabled());
         });
-        button(g, mx, my, left + 172, y, 77, 20, "Settings", false,
-                () -> minecraft.setScreen(new VoiceChatSettingsScreen()));
+        button(g, mx, my, left + 172, y, 77, 20, "Settings", page == Page.SETTINGS, () -> {
+            if (Settings.flag("themedSettings", true)) open(Page.SETTINGS);
+            else minecraft.setScreen(new VoiceChatSettingsScreen());
+        });
         button(g, mx, my, left + 253, y, 77, 20, "Original", false, TalentVoice::openOriginal);
     }
 
@@ -496,6 +614,9 @@ final class HubScreen extends Screen {
         setFocused(null);
         int mx = (int) event.x();
         int my = (int) event.y();
+        clickX = mx;
+        clickY = my;
+        clickTime = System.nanoTime();
         // newest first, so whatever is drawn on top wins
         for (int i = spots.size() - 1; i >= 0; i--) {
             Spot s = spots.get(i);
@@ -523,6 +644,7 @@ final class HubScreen extends Screen {
         if (dragging == null) return super.mouseReleased(event);
         dragging = null;
         VoicechatClient.PLAYER_VOLUME_CONFIG.save();
+        VoicechatClient.CLIENT_CONFIG.voiceChatVolume.save(); // saves the whole voice chat config
         Settings.save();
         return true;
     }

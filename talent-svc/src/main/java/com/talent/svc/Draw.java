@@ -11,7 +11,7 @@ final class Draw {
         for (int shift = 0; shift <= 24; shift += 8) {
             int from = a >>> shift & 255;
             int to = b >>> shift & 255;
-            out |= (int) (from + (to - from) * t) << shift;
+            out |= Math.round(from + (to - from) * t) << shift;
         }
         return out;
     }
@@ -198,6 +198,51 @@ final class Draw {
                     int height = 12 + (int) Math.round(Math.sin(px * 0.045 + time * 1.6) * 4
                             + Math.sin(px * 0.021 - time) * 3);
                     g.fill(x + px, y + h - 4 - height, x + px + 2, y + h - 4, 0x202FD8FF);
+                }
+            }
+            case AURORA -> {
+                int[] colors = {0x2BFFA0, 0x32C8FF, 0x9B6BFF};
+                for (int band = 0; band < 3; band++) {
+                    for (int px = 8; px < w - 8; px += 3) {
+                        double wave = Math.sin(px * 0.025 + time * 0.5 + band * 2) * 14 + Math.sin(px * 0.06 - time * 0.8) * 5;
+                        int py = y + 30 + band * 32 + (int) wave;
+                        g.fillGradient(x + px, py, x + px + 3, py + 34, alpha(colors[band], 0.2f), alpha(colors[band], 0f));
+                    }
+                }
+            }
+            case RAIN -> {
+                for (int column = 0; column < (w - 16) / 9; column++) {
+                    float move = (rnd(column) + time * (0.12f + rnd(column + 60) * 0.25f)) % 1f;
+                    for (int i = 0; i < 8; i++) {
+                        float py = top + move * tall - i * 7;
+                        if (py >= top) dot(g, left + column * 9, py, 2, alpha(0x40FF70, 0.45f - i * 0.05f));
+                    }
+                }
+            }
+            case EMBERS -> {
+                for (int i = 0; i < 45; i++) {
+                    float move = 1 - (rnd(i + 12) + time * (0.04f + rnd(i + 5) * 0.08f)) % 1f;
+                    float px = left + rnd(i + 22) * wide + (float) Math.sin(time * 1.4f + i) * 5;
+                    dot(g, Math.max(left, Math.min(left + wide, px)), top + move * tall, 1 + rnd(i + 7) * 2,
+                            alpha(mix(0xFFFF3000, 0xFFFFC040, rnd(i)), 0.25f + move * 0.5f));
+                }
+            }
+            case SYNTH -> {
+                int horizon = y + h - 90;
+                box(g, x + w / 2 - 30, horizon - 40, 60, 60, 30, alpha(0xFFD36A, 0.45f), alpha(0xFF2A8A, 0.45f));
+                for (int i = 0; i < 8; i++) { // floor lines rolling towards you
+                    float near = ((i + time * 0.6f) % 8) / 8f;
+                    int py = horizon + (int) (near * near * 80);
+                    g.fill(x + 8, py, x + w - 8, py + 1, alpha(0xFF3CAC, 0.15f + near * 0.4f));
+                }
+                for (int i = -6; i <= 6; i++) {
+                    for (int step = 0; step < 40; step++) {
+                        float down = step / 40f;
+                        float px = x + w / 2f + i * (8 + down * 40);
+                        if (px > x + 8 && px < x + w - 8) {
+                            dot(g, px, horizon + down * 80, 1, alpha(0x4DF3FF, 0.1f + down * 0.35f));
+                        }
+                    }
                 }
             }
             default -> {
