@@ -10,8 +10,6 @@ import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
-import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
@@ -35,13 +33,11 @@ public class TalentVoice implements ClientModInitializer {
             }
         });
 
-        // the mouse trail, only in your inventory (survival and creative)
+        // the mouse trail, on every screen where you have a mouse pointer (never while looking around)
         ScreenEvents.AFTER_INIT.register((mc, screen, width, height) -> {
-            if (screen instanceof InventoryScreen || screen instanceof CreativeModeInventoryScreen) {
-                Trail.reset();
-                ScreenEvents.afterRender(screen)
-                        .register((shown, graphics, mouseX, mouseY, delta) -> Trail.draw(graphics, mouseX, mouseY));
-            }
+            Trail.reset();
+            ScreenEvents.afterRender(screen)
+                    .register((shown, graphics, mouseX, mouseY, delta) -> Trail.draw(graphics, mouseX, mouseY));
         });
 
         // on the original menu, add a button that leads to the new one

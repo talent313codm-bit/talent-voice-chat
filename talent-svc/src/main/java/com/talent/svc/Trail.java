@@ -7,7 +7,7 @@ import java.util.List;
 
 import net.minecraft.client.gui.GuiGraphics;
 
-/** A trail that follows your mouse in your inventory. Looks only, it changes nothing in game. */
+/** A trail that follows your mouse pointer on any screen. Looks only, it changes nothing in game. */
 final class Trail {
     static final String[] STYLES = {"Line", "Dots", "Squares", "Sparkles", "Hearts", "Rings"};
 
@@ -48,12 +48,12 @@ final class Trail {
         return Settings.whole("trail.custom", 0xFF4FE0) & 0xFFFFFF;
     }
 
-    /** Forget the old trail, for when the inventory is opened again. */
+    /** Forget the old trail, for when a screen is opened. */
     static void reset() {
         moves.clear();
     }
 
-    /** Draws the trail behind your mouse while your inventory is open. */
+    /** Draws the trail behind your mouse while a screen is open. */
     static void draw(GuiGraphics g, int mouseX, int mouseY) {
         if (!on()) {
             moves.clear();
@@ -62,7 +62,7 @@ final class Trail {
         long now = System.nanoTime();
         moves.addFirst(new Point(mouseX, mouseY, now));
         trim(moves, now);
-        g.nextStratum(); // on top of the items
+        g.nextStratum(); // on top of everything on the screen
         paint(g, new ArrayList<>(moves), now);
     }
 

@@ -443,7 +443,7 @@ final class HubScreen extends Screen {
                         Settings.set("sky.on", true);
                     });
         }
-        button(g, mx, my, left + 12, top + 182, 156, 18, "Inventory trail...", Trail.on(), () -> open(Page.TRAIL));
+        button(g, mx, my, left + 12, top + 182, 156, 18, "Mouse trail...", Trail.on(), () -> open(Page.TRAIL));
         button(g, mx, my, left + 172, top + 182, 156, 18, "Block outline...", BlockLook.on(), () -> open(Page.BLOCK));
     }
 
@@ -507,7 +507,7 @@ final class HubScreen extends Screen {
     }
 
     private void trail(GuiGraphics g, int mx, int my) {
-        onOff(g, mx, my, left + 12, top + 44, "Inventory trail", "trail.on", Trail.on());
+        onOff(g, mx, my, left + 12, top + 44, "Mouse trail", "trail.on", Trail.on());
         button(g, mx, my, left + 172, top + 44, 156, 17, "Style: " + Trail.STYLES[Trail.style()], false,
                 () -> Settings.set("trail.style", (Trail.style() + 1) % Trail.STYLES.length));
         button(g, mx, my, left + 12, top + 64, 156, 17, "Color: " + Overlay.COLOR_NAMES[Trail.colorIndex()], false,
@@ -603,7 +603,7 @@ final class HubScreen extends Screen {
     private void customColor(GuiGraphics g, int mx, int my) {
         boolean forTrail = mixing.startsWith("trail");
         int color = forTrail ? Trail.custom() : BlockLook.custom();
-        note(g, forTrail ? "Your inventory trail color" : "Your block outline color", 52);
+        note(g, forTrail ? "Your mouse trail color" : "Your block outline color", 52);
         Draw.box(g, left + 140, top + 68, 60, 30, 10, 0xFF000000 | color);
         rgb(g, left + 70, top + 108, 200, color, mixing);
         button(g, mx, my, left + 120, top + 178, 100, 20, "Done", true,
