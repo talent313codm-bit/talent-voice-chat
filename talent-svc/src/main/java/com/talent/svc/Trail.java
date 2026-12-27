@@ -5,19 +5,16 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 
-import net.minecraft.client.DeltaTracker;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.util.Mth;
 
-/** A trail that drags behind your crosshair when you look around. Looks only, it changes nothing in game. */
+/** A trail that follows your mouse in your inventory. Looks only, it changes nothing in game. */
 final class Trail {
     static final String[] STYLES = {"Line", "Dots", "Squares", "Sparkles", "Hearts", "Rings"};
 
     record Point(float x, float y, long time) {}
 
-    // where you were looking a moment ago (yaw, pitch)
-    private static final Deque<Point> looks = new ArrayDeque<>();
+    // where your mouse was a moment ago
+    private static final Deque<Point> moves = new ArrayDeque<>();
 
     static boolean on() {
         return Settings.flag("trail.on", false);
@@ -51,29 +48,22 @@ final class Trail {
         return Settings.whole("trail.custom", 0xFF4FE0) & 0xFFFFFF;
     }
 
-    static void draw(GuiGraphics g, DeltaTracker delta) {
-        Minecraft mc = Minecraft.getInstance();
-        if (!on() || mc.player == null || mc.screen != null || mc.options.hideGui
-                || !mc.options.getCameraType().isFirstPerson()) {
-            looks.clear();
+    /** Forget the old trail, for when the inventory is opened again. */
+    static void reset() {
+        moves.clear();
+    }
+
+    /** Draws the trail behind your mouse while your inventory is open. */
+    static void draw(GuiGraphics g, int mouseX, int mouseY) {
+        if (!on()) {
+            moves.clear();
             return;
         }
-        float partial = delta.getGameTimeDeltaPartialTick(true);
-        float yaw = mc.player.getViewYRot(partial);
-        float pitch = mc.player.getViewXRot(partial);
         long now = System.nanoTime();
-        looks.addFirst(new Point(yaw, pitch, now));
-        trim(looks, now);
-
-        double focal = g.guiHeight() / 2.0 / Math.tan(Math.toRadians(mc.options.fov().get()) / 2);
-        List<Point> screen = new ArrayList<>();
-        for (Point look : looks) {
-            double dx = Mth.clamp(Mth.wrapDegrees(look.x() - yaw), -60f, 60f);
-            double dy = Mth.clamp(look.y() - pitch, -60f, 60f);
-            screen.add(new Point((float) (g.guiWidth() / 2.0 + focal * Math.tan(Math.toRadians(dx))),
-                    (float) (g.guiHeight() / 2.0 + focal * Math.tan(Math.toRadians(dy))), look.time()));
-        }
-        paint(g, screen, now);
+        moves.addFirst(new Point(mouseX, mouseY, now));
+        trim(moves, now);
+        g.nextStratum(); // on top of the items
+        paint(g, new ArrayList<>(moves), now);
     }
 
     static void trim(Deque<Point> points, long now) {
